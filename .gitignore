@@ -1,0 +1,23 @@
+# Local environments and IDE settings
+.venv/
+venv/
+.idea/
+
+# Local configuration and credentials
+.env
+.env.*
+!/.env.example
+secrets/
+credentials.json
+service-account*.json
+*.key
+*.pem
+*.p12
+*.pfx
+
+# Python and test caches
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.coverage
+htmlcov/
