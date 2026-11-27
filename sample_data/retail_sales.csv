@@ -1,0 +1,501 @@
+order_id,order_date,product_name,category,quantity,unit_price,region
+ORD-0001,2025-11-24,USB-C Charger,Electronics,1,699.90,Central Anatolia
+ORD-0002,2025-05-06,Cotton T-Shirt,Apparel,3,349.90,Marmara
+ORD-0003,2025-12-13,Resistance Band Set,Sports & Outdoors,2,379.90,Black Sea
+ORD-0004,2025-08-05,Wireless Mouse,Electronics,1,549.90,Marmara
+ORD-0005,2025-04-22,Cotton T-Shirt,Apparel,1,349.90,Black Sea
+ORD-0006,2025-04-12,Resistance Band Set,Sports & Outdoors,7,379.90,Aegean
+ORD-0007,2025-08-18,Yoga Mat,Sports & Outdoors,5,599.90,Marmara
+ORD-0008,2025-03-23,Resistance Band Set,Sports & Outdoors,7,379.90,Central Anatolia
+ORD-0009,2025-05-23,Bluetooth Speaker,Electronics,4,1299.00,Central Anatolia
+ORD-0010,2025-02-22,USB-C Charger,Electronics,7,699.90,Marmara
+ORD-0011,2025-07-03,Canvas Sneakers,Apparel,5,899.90,Marmara
+ORD-0012,2025-08-24,Desk Lamp,Home & Kitchen,2,749.00,Mediterranean
+ORD-0013,2025-02-10,Desk Lamp,Home & Kitchen,5,749.00,Black Sea
+ORD-0014,2025-07-05,Yoga Mat,Sports & Outdoors,4,599.90,Marmara
+ORD-0015,2025-01-24,Insulated Water Bottle,Sports & Outdoors,4,449.90,Central Anatolia
+ORD-0016,2025-02-10,Cotton T-Shirt,Apparel,2,349.90,Mediterranean
+ORD-0017,2025-05-23,Glass Food Container,Home & Kitchen,6,329.90,Aegean
+ORD-0018,2025-07-09,Canvas Sneakers,Apparel,4,899.90,Central Anatolia
+ORD-0019,2025-12-26,Insulated Water Bottle,Sports & Outdoors,2,449.90,Black Sea
+ORD-0020,2025-11-22,Bluetooth Speaker,Electronics,4,1299.00,Aegean
+ORD-0021,2025-08-25,Ceramic Mug,Home & Kitchen,5,189.90,Black Sea
+ORD-0022,2025-04-23,Insulated Water Bottle,Sports & Outdoors,6,449.90,Marmara
+ORD-0023,2025-04-28,Wireless Mouse,Electronics,6,549.90,Mediterranean
+ORD-0024,2025-05-18,USB-C Charger,Electronics,4,699.90,Black Sea
+ORD-0025,2025-06-11,Cotton T-Shirt,Apparel,8,349.90,Mediterranean
+ORD-0026,2025-11-26,Glass Food Container,Home & Kitchen,3,329.90,Central Anatolia
+ORD-0027,2025-03-13,Cotton T-Shirt,Apparel,5,349.90,Black Sea
+ORD-0028,2025-08-08,Yoga Mat,Sports & Outdoors,7,599.90,Central Anatolia
+ORD-0029,2025-04-23,Bluetooth Speaker,Electronics,8,1299.00,Marmara
+ORD-0030,2025-01-25,USB-C Charger,Electronics,3,699.90,Aegean
+ORD-0031,2025-12-15,Ceramic Mug,Home & Kitchen,2,189.90,Mediterranean
+ORD-0032,2025-07-15,Yoga Mat,Sports & Outdoors,8,599.90,Black Sea
+ORD-0033,2025-05-09,Desk Lamp,Home & Kitchen,1,749.00,Marmara
+ORD-0034,2025-12-16,Desk Lamp,Home & Kitchen,5,749.00,Central Anatolia
+ORD-0035,2025-02-27,Denim Jacket,Apparel,7,1499.00,Aegean
+ORD-0036,2025-08-21,Wireless Mouse,Electronics,5,549.90,Black Sea
+ORD-0037,2025-04-02,Desk Lamp,Home & Kitchen,2,749.00,Central Anatolia
+ORD-0038,2025-11-24,Desk Lamp,Home & Kitchen,4,749.00,Aegean
+ORD-0039,2025-07-11,Bluetooth Speaker,Electronics,1,1299.00,Black Sea
+ORD-0040,2025-06-15,Glass Food Container,Home & Kitchen,1,329.90,Marmara
+ORD-0041,2025-07-05,Denim Jacket,Apparel,4,1499.00,Marmara
+ORD-0042,2025-05-04,Yoga Mat,Sports & Outdoors,2,599.90,Marmara
+ORD-0043,2025-09-06,USB-C Charger,Electronics,3,699.90,Aegean
+ORD-0044,2025-12-04,Glass Food Container,Home & Kitchen,3,329.90,Central Anatolia
+ORD-0045,2025-09-28,Yoga Mat,Sports & Outdoors,7,599.90,Aegean
+ORD-0046,2025-10-04,Resistance Band Set,Sports & Outdoors,4,379.90,Central Anatolia
+ORD-0047,2025-07-24,Insulated Water Bottle,Sports & Outdoors,6,449.90,Mediterranean
+ORD-0048,2025-09-22,Glass Food Container,Home & Kitchen,2,329.90,Aegean
+ORD-0049,2025-04-26,USB-C Charger,Electronics,6,699.90,Marmara
+ORD-0050,2025-10-29,Desk Lamp,Home & Kitchen,4,749.00,Black Sea
+ORD-0051,2025-04-23,Wireless Mouse,Electronics,2,549.90,Marmara
+ORD-0052,2025-04-28,USB-C Charger,Electronics,1,699.90,Central Anatolia
+ORD-0053,2025-02-06,Desk Lamp,Home & Kitchen,4,749.00,Central Anatolia
+ORD-0054,2025-12-09,Glass Food Container,Home & Kitchen,4,329.90,Black Sea
+ORD-0055,2025-03-09,Resistance Band Set,Sports & Outdoors,8,379.90,Aegean
+ORD-0056,2025-08-31,Ceramic Mug,Home & Kitchen,4,189.90,Marmara
+ORD-0057,2025-02-19,Insulated Water Bottle,Sports & Outdoors,7,449.90,Central Anatolia
+ORD-0058,2025-08-05,Ceramic Mug,Home & Kitchen,8,189.90,Marmara
+ORD-0059,2025-12-11,Insulated Water Bottle,Sports & Outdoors,2,449.90,Marmara
+ORD-0060,2025-07-26,Resistance Band Set,Sports & Outdoors,6,379.90,Marmara
+ORD-0061,2025-05-08,Cotton T-Shirt,Apparel,4,349.90,Black Sea
+ORD-0062,2025-08-18,Bluetooth Speaker,Electronics,7,1299.00,Aegean
+ORD-0063,2025-05-23,Glass Food Container,Home & Kitchen,4,329.90,Marmara
+ORD-0064,2025-08-15,Desk Lamp,Home & Kitchen,2,749.00,Marmara
+ORD-0065,2025-11-30,Desk Lamp,Home & Kitchen,1,749.00,Marmara
+ORD-0066,2025-05-02,Bluetooth Speaker,Electronics,7,1299.00,Mediterranean
+ORD-0067,2025-09-04,Cotton T-Shirt,Apparel,7,349.90,Marmara
+ORD-0068,2025-03-26,Ceramic Mug,Home & Kitchen,1,189.90,Mediterranean
+ORD-0069,2025-05-16,Glass Food Container,Home & Kitchen,5,329.90,Mediterranean
+ORD-0070,2025-12-23,Resistance Band Set,Sports & Outdoors,8,379.90,Aegean
+ORD-0071,2025-04-08,Denim Jacket,Apparel,4,1499.00,Marmara
+ORD-0072,2025-10-24,Resistance Band Set,Sports & Outdoors,1,379.90,Central Anatolia
+ORD-0073,2025-01-30,Wireless Mouse,Electronics,8,549.90,Black Sea
+ORD-0074,2025-09-29,Bluetooth Speaker,Electronics,1,1299.00,Black Sea
+ORD-0075,2025-02-11,Bluetooth Speaker,Electronics,2,1299.00,Black Sea
+ORD-0076,2025-02-04,Insulated Water Bottle,Sports & Outdoors,4,449.90,Mediterranean
+ORD-0077,2025-03-03,Yoga Mat,Sports & Outdoors,4,599.90,Black Sea
+ORD-0078,2025-11-01,Wireless Mouse,Electronics,2,549.90,Mediterranean
+ORD-0079,2025-12-03,Yoga Mat,Sports & Outdoors,6,599.90,Central Anatolia
+ORD-0080,2025-04-15,Insulated Water Bottle,Sports & Outdoors,6,449.90,Aegean
+ORD-0081,2025-05-16,Ceramic Mug,Home & Kitchen,3,189.90,Central Anatolia
+ORD-0082,2025-08-23,Canvas Sneakers,Apparel,2,899.90,Marmara
+ORD-0083,2025-08-23,Yoga Mat,Sports & Outdoors,2,599.90,Marmara
+ORD-0084,2025-10-03,Cotton T-Shirt,Apparel,5,349.90,Aegean
+ORD-0085,2025-06-28,USB-C Charger,Electronics,4,699.90,Central Anatolia
+ORD-0086,2025-05-26,Bluetooth Speaker,Electronics,8,1299.00,Black Sea
+ORD-0087,2025-12-27,Denim Jacket,Apparel,1,1499.00,Black Sea
+ORD-0088,2025-06-03,Insulated Water Bottle,Sports & Outdoors,2,449.90,Aegean
+ORD-0089,2025-05-16,USB-C Charger,Electronics,2,699.90,Black Sea
+ORD-0090,2025-03-21,Denim Jacket,Apparel,5,1499.00,Black Sea
+ORD-0091,2025-04-18,Resistance Band Set,Sports & Outdoors,6,379.90,Aegean
+ORD-0092,2025-12-18,Insulated Water Bottle,Sports & Outdoors,5,449.90,Black Sea
+ORD-0093,2025-09-08,Denim Jacket,Apparel,1,1499.00,Marmara
+ORD-0094,2025-11-21,Ceramic Mug,Home & Kitchen,5,189.90,Marmara
+ORD-0095,2025-01-02,Canvas Sneakers,Apparel,3,899.90,Central Anatolia
+ORD-0096,2025-03-24,Resistance Band Set,Sports & Outdoors,8,379.90,Black Sea
+ORD-0097,2025-12-28,Ceramic Mug,Home & Kitchen,1,189.90,Marmara
+ORD-0098,2025-02-08,Resistance Band Set,Sports & Outdoors,3,379.90,Black Sea
+ORD-0099,2025-01-19,Canvas Sneakers,Apparel,3,899.90,Mediterranean
+ORD-0100,2025-03-07,Wireless Mouse,Electronics,5,549.90,Central Anatolia
+ORD-0101,2025-01-21,Canvas Sneakers,Apparel,4,899.90,Aegean
+ORD-0102,2025-12-08,USB-C Charger,Electronics,6,699.90,Black Sea
+ORD-0103,2025-07-28,Yoga Mat,Sports & Outdoors,3,599.90,Aegean
+ORD-0104,2025-03-25,Bluetooth Speaker,Electronics,7,1299.00,Marmara
+ORD-0105,2025-04-02,Resistance Band Set,Sports & Outdoors,6,379.90,Mediterranean
+ORD-0106,2025-12-09,Resistance Band Set,Sports & Outdoors,4,379.90,Central Anatolia
+ORD-0107,2025-03-23,Resistance Band Set,Sports & Outdoors,2,379.90,Mediterranean
+ORD-0108,2025-01-20,Glass Food Container,Home & Kitchen,4,329.90,Aegean
+ORD-0109,2025-08-24,Canvas Sneakers,Apparel,5,899.90,Aegean
+ORD-0110,2025-04-25,Wireless Mouse,Electronics,4,549.90,Mediterranean
+ORD-0111,2025-06-18,Denim Jacket,Apparel,2,1499.00,Central Anatolia
+ORD-0112,2025-06-29,Insulated Water Bottle,Sports & Outdoors,7,449.90,Black Sea
+ORD-0113,2025-06-19,Wireless Mouse,Electronics,2,549.90,Central Anatolia
+ORD-0114,2025-04-02,Yoga Mat,Sports & Outdoors,5,599.90,Marmara
+ORD-0115,2025-02-25,Yoga Mat,Sports & Outdoors,7,599.90,Central Anatolia
+ORD-0116,2025-06-10,Ceramic Mug,Home & Kitchen,2,189.90,Mediterranean
+ORD-0117,2025-10-23,Cotton T-Shirt,Apparel,5,349.90,Marmara
+ORD-0118,2025-12-29,Ceramic Mug,Home & Kitchen,1,189.90,Black Sea
+ORD-0119,2025-10-03,Insulated Water Bottle,Sports & Outdoors,4,449.90,Central Anatolia
+ORD-0120,2025-08-09,USB-C Charger,Electronics,6,699.90,Black Sea
+ORD-0121,2025-06-10,Insulated Water Bottle,Sports & Outdoors,2,449.90,Central Anatolia
+ORD-0122,2025-09-17,Denim Jacket,Apparel,7,1499.00,Central Anatolia
+ORD-0123,2025-07-26,Resistance Band Set,Sports & Outdoors,5,379.90,Black Sea
+ORD-0124,2025-03-07,Cotton T-Shirt,Apparel,7,349.90,Mediterranean
+ORD-0125,2025-12-13,Resistance Band Set,Sports & Outdoors,3,379.90,Black Sea
+ORD-0126,2025-10-19,Denim Jacket,Apparel,7,1499.00,Black Sea
+ORD-0127,2025-01-01,Denim Jacket,Apparel,5,1499.00,Aegean
+ORD-0128,2025-08-09,Yoga Mat,Sports & Outdoors,6,599.90,Mediterranean
+ORD-0129,2025-08-15,Glass Food Container,Home & Kitchen,4,329.90,Black Sea
+ORD-0130,2025-08-31,Resistance Band Set,Sports & Outdoors,3,379.90,Marmara
+ORD-0131,2025-05-26,Desk Lamp,Home & Kitchen,6,749.00,Marmara
+ORD-0132,2025-05-01,Insulated Water Bottle,Sports & Outdoors,5,449.90,Aegean
+ORD-0133,2025-04-12,Bluetooth Speaker,Electronics,1,1299.00,Marmara
+ORD-0134,2025-05-06,Glass Food Container,Home & Kitchen,2,329.90,Mediterranean
+ORD-0135,2025-08-01,Insulated Water Bottle,Sports & Outdoors,4,449.90,Mediterranean
+ORD-0136,2025-09-11,Ceramic Mug,Home & Kitchen,4,189.90,Aegean
+ORD-0137,2025-12-02,Resistance Band Set,Sports & Outdoors,1,379.90,Marmara
+ORD-0138,2025-08-06,Cotton T-Shirt,Apparel,3,349.90,Black Sea
+ORD-0139,2025-08-26,Wireless Mouse,Electronics,4,549.90,Marmara
+ORD-0140,2025-08-22,Bluetooth Speaker,Electronics,8,1299.00,Black Sea
+ORD-0141,2025-10-14,Yoga Mat,Sports & Outdoors,6,599.90,Mediterranean
+ORD-0142,2025-11-10,Resistance Band Set,Sports & Outdoors,7,379.90,Black Sea
+ORD-0143,2025-08-17,Bluetooth Speaker,Electronics,8,1299.00,Mediterranean
+ORD-0144,2025-05-13,Cotton T-Shirt,Apparel,5,349.90,Black Sea
+ORD-0145,2025-09-06,Insulated Water Bottle,Sports & Outdoors,4,449.90,Central Anatolia
+ORD-0146,2025-08-14,USB-C Charger,Electronics,5,699.90,Aegean
+ORD-0147,2025-05-20,Canvas Sneakers,Apparel,6,899.90,Black Sea
+ORD-0148,2025-02-11,Bluetooth Speaker,Electronics,3,1299.00,Aegean
+ORD-0149,2025-07-16,Resistance Band Set,Sports & Outdoors,3,379.90,Aegean
+ORD-0150,2025-02-02,Ceramic Mug,Home & Kitchen,7,189.90,Central Anatolia
+ORD-0151,2025-10-05,Glass Food Container,Home & Kitchen,7,329.90,Marmara
+ORD-0152,2025-04-16,Ceramic Mug,Home & Kitchen,7,189.90,Black Sea
+ORD-0153,2025-12-23,Wireless Mouse,Electronics,7,549.90,Mediterranean
+ORD-0154,2025-01-04,Canvas Sneakers,Apparel,5,899.90,Mediterranean
+ORD-0155,2025-08-03,Desk Lamp,Home & Kitchen,4,749.00,Mediterranean
+ORD-0156,2025-04-23,Denim Jacket,Apparel,7,1499.00,Mediterranean
+ORD-0157,2025-01-15,Ceramic Mug,Home & Kitchen,6,189.90,Mediterranean
+ORD-0158,2025-03-26,Glass Food Container,Home & Kitchen,3,329.90,Black Sea
+ORD-0159,2025-10-01,Wireless Mouse,Electronics,7,549.90,Black Sea
+ORD-0160,2025-10-16,Insulated Water Bottle,Sports & Outdoors,1,449.90,Marmara
+ORD-0161,2025-11-26,Ceramic Mug,Home & Kitchen,3,189.90,Mediterranean
+ORD-0162,2025-04-04,Wireless Mouse,Electronics,5,549.90,Mediterranean
+ORD-0163,2025-06-17,Cotton T-Shirt,Apparel,8,349.90,Central Anatolia
+ORD-0164,2025-06-22,Ceramic Mug,Home & Kitchen,5,189.90,Mediterranean
+ORD-0165,2025-05-10,USB-C Charger,Electronics,8,699.90,Marmara
+ORD-0166,2025-10-04,Wireless Mouse,Electronics,6,549.90,Aegean
+ORD-0167,2025-11-29,USB-C Charger,Electronics,1,699.90,Marmara
+ORD-0168,2025-05-07,Cotton T-Shirt,Apparel,1,349.90,Black Sea
+ORD-0169,2025-03-20,Cotton T-Shirt,Apparel,3,349.90,Mediterranean
+ORD-0170,2025-12-09,USB-C Charger,Electronics,4,699.90,Mediterranean
+ORD-0171,2025-12-25,Denim Jacket,Apparel,6,1499.00,Aegean
+ORD-0172,2025-11-07,Yoga Mat,Sports & Outdoors,2,599.90,Aegean
+ORD-0173,2025-06-09,USB-C Charger,Electronics,1,699.90,Central Anatolia
+ORD-0174,2025-10-22,Insulated Water Bottle,Sports & Outdoors,7,449.90,Mediterranean
+ORD-0175,2025-04-12,USB-C Charger,Electronics,4,699.90,Marmara
+ORD-0176,2025-12-23,Denim Jacket,Apparel,2,1499.00,Black Sea
+ORD-0177,2025-01-22,Canvas Sneakers,Apparel,7,899.90,Central Anatolia
+ORD-0178,2025-02-05,Desk Lamp,Home & Kitchen,6,749.00,Marmara
+ORD-0179,2025-08-04,Glass Food Container,Home & Kitchen,2,329.90,Mediterranean
+ORD-0180,2025-07-05,Insulated Water Bottle,Sports & Outdoors,8,449.90,Aegean
+ORD-0181,2025-08-11,Bluetooth Speaker,Electronics,5,1299.00,Black Sea
+ORD-0182,2025-10-03,Glass Food Container,Home & Kitchen,8,329.90,Mediterranean
+ORD-0183,2025-10-31,Denim Jacket,Apparel,6,1499.00,Aegean
+ORD-0184,2025-02-14,Denim Jacket,Apparel,8,1499.00,Aegean
+ORD-0185,2025-08-26,Yoga Mat,Sports & Outdoors,7,599.90,Central Anatolia
+ORD-0186,2025-01-15,Glass Food Container,Home & Kitchen,6,329.90,Aegean
+ORD-0187,2025-09-07,Cotton T-Shirt,Apparel,6,349.90,Central Anatolia
+ORD-0188,2025-06-24,Denim Jacket,Apparel,5,1499.00,Black Sea
+ORD-0189,2025-01-06,Desk Lamp,Home & Kitchen,4,749.00,Marmara
+ORD-0190,2025-05-04,Resistance Band Set,Sports & Outdoors,7,379.90,Mediterranean
+ORD-0191,2025-10-12,Cotton T-Shirt,Apparel,8,349.90,Mediterranean
+ORD-0192,2025-08-18,Wireless Mouse,Electronics,2,549.90,Central Anatolia
+ORD-0193,2025-04-24,Ceramic Mug,Home & Kitchen,4,189.90,Central Anatolia
+ORD-0194,2025-12-06,Yoga Mat,Sports & Outdoors,6,599.90,Mediterranean
+ORD-0195,2025-10-11,Desk Lamp,Home & Kitchen,6,749.00,Mediterranean
+ORD-0196,2025-10-09,Canvas Sneakers,Apparel,6,899.90,Mediterranean
+ORD-0197,2025-05-19,Denim Jacket,Apparel,5,1499.00,Aegean
+ORD-0198,2025-03-03,Resistance Band Set,Sports & Outdoors,4,379.90,Central Anatolia
+ORD-0199,2025-03-03,Resistance Band Set,Sports & Outdoors,3,379.90,Aegean
+ORD-0200,2025-04-21,Resistance Band Set,Sports & Outdoors,8,379.90,Central Anatolia
+ORD-0201,2025-10-29,Desk Lamp,Home & Kitchen,5,749.00,Marmara
+ORD-0202,2025-04-10,Denim Jacket,Apparel,4,1499.00,Central Anatolia
+ORD-0203,2025-04-02,Denim Jacket,Apparel,1,1499.00,Black Sea
+ORD-0204,2025-03-06,Denim Jacket,Apparel,1,1499.00,Marmara
+ORD-0205,2025-10-11,Denim Jacket,Apparel,3,1499.00,Mediterranean
+ORD-0206,2025-02-22,Wireless Mouse,Electronics,5,549.90,Mediterranean
+ORD-0207,2025-09-03,Glass Food Container,Home & Kitchen,6,329.90,Aegean
+ORD-0208,2025-01-27,Denim Jacket,Apparel,8,1499.00,Marmara
+ORD-0209,2025-02-03,Ceramic Mug,Home & Kitchen,8,189.90,Marmara
+ORD-0210,2025-10-23,Insulated Water Bottle,Sports & Outdoors,1,449.90,Aegean
+ORD-0211,2025-03-18,Yoga Mat,Sports & Outdoors,5,599.90,Marmara
+ORD-0212,2025-05-08,USB-C Charger,Electronics,7,699.90,Black Sea
+ORD-0213,2025-11-02,Yoga Mat,Sports & Outdoors,4,599.90,Black Sea
+ORD-0214,2025-07-14,Glass Food Container,Home & Kitchen,8,329.90,Central Anatolia
+ORD-0215,2025-10-29,Ceramic Mug,Home & Kitchen,5,189.90,Black Sea
+ORD-0216,2025-11-14,Wireless Mouse,Electronics,2,549.90,Aegean
+ORD-0217,2025-11-17,Cotton T-Shirt,Apparel,5,349.90,Marmara
+ORD-0218,2025-03-22,Cotton T-Shirt,Apparel,3,349.90,Black Sea
+ORD-0219,2025-02-08,Bluetooth Speaker,Electronics,1,1299.00,Mediterranean
+ORD-0220,2025-08-19,Resistance Band Set,Sports & Outdoors,8,379.90,Central Anatolia
+ORD-0221,2025-01-17,Cotton T-Shirt,Apparel,5,349.90,Central Anatolia
+ORD-0222,2025-12-26,Glass Food Container,Home & Kitchen,2,329.90,Aegean
+ORD-0223,2025-05-16,Insulated Water Bottle,Sports & Outdoors,4,449.90,Mediterranean
+ORD-0224,2025-02-28,Desk Lamp,Home & Kitchen,4,749.00,Aegean
+ORD-0225,2025-05-17,Bluetooth Speaker,Electronics,2,1299.00,Marmara
+ORD-0226,2025-03-26,Denim Jacket,Apparel,5,1499.00,Mediterranean
+ORD-0227,2025-03-05,Glass Food Container,Home & Kitchen,5,329.90,Mediterranean
+ORD-0228,2025-05-20,Desk Lamp,Home & Kitchen,8,749.00,Mediterranean
+ORD-0229,2025-02-11,Yoga Mat,Sports & Outdoors,1,599.90,Mediterranean
+ORD-0230,2025-06-15,Yoga Mat,Sports & Outdoors,5,599.90,Marmara
+ORD-0231,2025-02-16,Cotton T-Shirt,Apparel,1,349.90,Central Anatolia
+ORD-0232,2025-10-23,Wireless Mouse,Electronics,3,549.90,Mediterranean
+ORD-0233,2025-09-23,Insulated Water Bottle,Sports & Outdoors,8,449.90,Central Anatolia
+ORD-0234,2025-04-03,Yoga Mat,Sports & Outdoors,7,599.90,Mediterranean
+ORD-0235,2025-02-16,Glass Food Container,Home & Kitchen,6,329.90,Mediterranean
+ORD-0236,2025-06-20,Canvas Sneakers,Apparel,2,899.90,Aegean
+ORD-0237,2025-06-18,Ceramic Mug,Home & Kitchen,8,189.90,Central Anatolia
+ORD-0238,2025-12-06,Ceramic Mug,Home & Kitchen,1,189.90,Mediterranean
+ORD-0239,2025-02-15,Canvas Sneakers,Apparel,5,899.90,Central Anatolia
+ORD-0240,2025-03-01,Ceramic Mug,Home & Kitchen,1,189.90,Black Sea
+ORD-0241,2025-08-25,Ceramic Mug,Home & Kitchen,1,189.90,Aegean
+ORD-0242,2025-09-23,Canvas Sneakers,Apparel,8,899.90,Mediterranean
+ORD-0243,2025-01-27,Cotton T-Shirt,Apparel,5,349.90,Black Sea
+ORD-0244,2025-03-09,Denim Jacket,Apparel,8,1499.00,Mediterranean
+ORD-0245,2025-03-04,Wireless Mouse,Electronics,4,549.90,Aegean
+ORD-0246,2025-06-09,Desk Lamp,Home & Kitchen,1,749.00,Black Sea
+ORD-0247,2025-07-28,USB-C Charger,Electronics,4,699.90,Marmara
+ORD-0248,2025-08-25,USB-C Charger,Electronics,3,699.90,Mediterranean
+ORD-0249,2025-05-30,Desk Lamp,Home & Kitchen,5,749.00,Mediterranean
+ORD-0250,2025-09-05,Glass Food Container,Home & Kitchen,4,329.90,Mediterranean
+ORD-0251,2025-10-10,Bluetooth Speaker,Electronics,7,1299.00,Aegean
+ORD-0252,2025-11-03,Desk Lamp,Home & Kitchen,3,749.00,Marmara
+ORD-0253,2025-05-22,Ceramic Mug,Home & Kitchen,6,189.90,Black Sea
+ORD-0254,2025-05-17,Wireless Mouse,Electronics,5,549.90,Central Anatolia
+ORD-0255,2025-10-28,Yoga Mat,Sports & Outdoors,8,599.90,Aegean
+ORD-0256,2025-08-17,Desk Lamp,Home & Kitchen,8,749.00,Central Anatolia
+ORD-0257,2025-06-20,Desk Lamp,Home & Kitchen,7,749.00,Mediterranean
+ORD-0258,2025-06-14,Cotton T-Shirt,Apparel,4,349.90,Black Sea
+ORD-0259,2025-07-16,Cotton T-Shirt,Apparel,7,349.90,Marmara
+ORD-0260,2025-06-12,Resistance Band Set,Sports & Outdoors,8,379.90,Mediterranean
+ORD-0261,2025-07-17,Insulated Water Bottle,Sports & Outdoors,3,449.90,Mediterranean
+ORD-0262,2025-01-19,Bluetooth Speaker,Electronics,6,1299.00,Marmara
+ORD-0263,2025-08-14,USB-C Charger,Electronics,8,699.90,Marmara
+ORD-0264,2025-03-15,Ceramic Mug,Home & Kitchen,3,189.90,Marmara
+ORD-0265,2025-08-29,Denim Jacket,Apparel,6,1499.00,Black Sea
+ORD-0266,2025-12-21,Ceramic Mug,Home & Kitchen,2,189.90,Central Anatolia
+ORD-0267,2025-12-12,Desk Lamp,Home & Kitchen,7,749.00,Central Anatolia
+ORD-0268,2025-11-17,Resistance Band Set,Sports & Outdoors,8,379.90,Black Sea
+ORD-0269,2025-01-19,Yoga Mat,Sports & Outdoors,2,599.90,Aegean
+ORD-0270,2025-11-20,Insulated Water Bottle,Sports & Outdoors,5,449.90,Aegean
+ORD-0271,2025-02-16,Ceramic Mug,Home & Kitchen,2,189.90,Marmara
+ORD-0272,2025-08-16,Bluetooth Speaker,Electronics,5,1299.00,Marmara
+ORD-0273,2025-01-24,Canvas Sneakers,Apparel,1,899.90,Central Anatolia
+ORD-0274,2025-07-03,Canvas Sneakers,Apparel,7,899.90,Aegean
+ORD-0275,2025-05-06,Desk Lamp,Home & Kitchen,7,749.00,Black Sea
+ORD-0276,2025-12-16,Bluetooth Speaker,Electronics,3,1299.00,Aegean
+ORD-0277,2025-02-10,Yoga Mat,Sports & Outdoors,7,599.90,Black Sea
+ORD-0278,2025-12-16,Cotton T-Shirt,Apparel,8,349.90,Black Sea
+ORD-0279,2025-03-15,Cotton T-Shirt,Apparel,8,349.90,Central Anatolia
+ORD-0280,2025-08-24,Denim Jacket,Apparel,1,1499.00,Mediterranean
+ORD-0281,2025-05-28,Insulated Water Bottle,Sports & Outdoors,3,449.90,Marmara
+ORD-0282,2025-08-15,Canvas Sneakers,Apparel,5,899.90,Mediterranean
+ORD-0283,2025-12-20,Denim Jacket,Apparel,8,1499.00,Central Anatolia
+ORD-0284,2025-04-12,Ceramic Mug,Home & Kitchen,8,189.90,Marmara
+ORD-0285,2025-05-02,Ceramic Mug,Home & Kitchen,6,189.90,Black Sea
+ORD-0286,2025-06-01,Resistance Band Set,Sports & Outdoors,5,379.90,Marmara
+ORD-0287,2025-12-04,Ceramic Mug,Home & Kitchen,5,189.90,Marmara
+ORD-0288,2025-10-17,Insulated Water Bottle,Sports & Outdoors,1,449.90,Black Sea
+ORD-0289,2025-09-12,Denim Jacket,Apparel,4,1499.00,Black Sea
+ORD-0290,2025-06-30,Cotton T-Shirt,Apparel,4,349.90,Black Sea
+ORD-0291,2025-05-09,Insulated Water Bottle,Sports & Outdoors,3,449.90,Marmara
+ORD-0292,2025-11-18,Insulated Water Bottle,Sports & Outdoors,1,449.90,Central Anatolia
+ORD-0293,2025-08-14,Wireless Mouse,Electronics,6,549.90,Aegean
+ORD-0294,2025-02-16,Denim Jacket,Apparel,6,1499.00,Mediterranean
+ORD-0295,2025-03-31,Cotton T-Shirt,Apparel,3,349.90,Black Sea
+ORD-0296,2025-07-07,Desk Lamp,Home & Kitchen,5,749.00,Aegean
+ORD-0297,2025-05-12,Glass Food Container,Home & Kitchen,5,329.90,Central Anatolia
+ORD-0298,2025-02-28,Glass Food Container,Home & Kitchen,2,329.90,Aegean
+ORD-0299,2025-04-26,Insulated Water Bottle,Sports & Outdoors,7,449.90,Black Sea
+ORD-0300,2025-07-07,USB-C Charger,Electronics,7,699.90,Marmara
+ORD-0301,2025-05-16,Desk Lamp,Home & Kitchen,2,749.00,Mediterranean
+ORD-0302,2025-07-08,Insulated Water Bottle,Sports & Outdoors,5,449.90,Black Sea
+ORD-0303,2025-07-15,Insulated Water Bottle,Sports & Outdoors,6,449.90,Marmara
+ORD-0304,2025-12-12,Cotton T-Shirt,Apparel,8,349.90,Marmara
+ORD-0305,2025-11-14,Desk Lamp,Home & Kitchen,6,749.00,Black Sea
+ORD-0306,2025-04-24,Insulated Water Bottle,Sports & Outdoors,2,449.90,Mediterranean
+ORD-0307,2025-12-25,Denim Jacket,Apparel,7,1499.00,Marmara
+ORD-0308,2025-03-13,Wireless Mouse,Electronics,1,549.90,Central Anatolia
+ORD-0309,2025-09-10,USB-C Charger,Electronics,2,699.90,Aegean
+ORD-0310,2025-10-03,Bluetooth Speaker,Electronics,7,1299.00,Mediterranean
+ORD-0311,2025-07-09,Insulated Water Bottle,Sports & Outdoors,7,449.90,Black Sea
+ORD-0312,2025-03-21,Ceramic Mug,Home & Kitchen,2,189.90,Mediterranean
+ORD-0313,2025-11-12,Ceramic Mug,Home & Kitchen,5,189.90,Marmara
+ORD-0314,2025-12-20,Canvas Sneakers,Apparel,4,899.90,Mediterranean
+ORD-0315,2025-08-16,Cotton T-Shirt,Apparel,6,349.90,Marmara
+ORD-0316,2025-12-18,Canvas Sneakers,Apparel,6,899.90,Marmara
+ORD-0317,2025-07-23,Denim Jacket,Apparel,4,1499.00,Marmara
+ORD-0318,2025-08-21,USB-C Charger,Electronics,4,699.90,Black Sea
+ORD-0319,2025-01-11,Wireless Mouse,Electronics,6,549.90,Aegean
+ORD-0320,2025-03-06,Yoga Mat,Sports & Outdoors,4,599.90,Marmara
+ORD-0321,2025-10-11,Cotton T-Shirt,Apparel,4,349.90,Aegean
+ORD-0322,2025-06-18,Bluetooth Speaker,Electronics,1,1299.00,Central Anatolia
+ORD-0323,2025-03-16,Bluetooth Speaker,Electronics,5,1299.00,Aegean
+ORD-0324,2025-02-26,Insulated Water Bottle,Sports & Outdoors,1,449.90,Aegean
+ORD-0325,2025-01-08,Canvas Sneakers,Apparel,4,899.90,Black Sea
+ORD-0326,2025-06-15,Wireless Mouse,Electronics,3,549.90,Central Anatolia
+ORD-0327,2025-01-27,Bluetooth Speaker,Electronics,7,1299.00,Black Sea
+ORD-0328,2025-02-28,Resistance Band Set,Sports & Outdoors,2,379.90,Mediterranean
+ORD-0329,2025-08-18,Canvas Sneakers,Apparel,2,899.90,Mediterranean
+ORD-0330,2025-09-15,Cotton T-Shirt,Apparel,1,349.90,Black Sea
+ORD-0331,2025-06-04,Glass Food Container,Home & Kitchen,1,329.90,Marmara
+ORD-0332,2025-09-03,Ceramic Mug,Home & Kitchen,7,189.90,Marmara
+ORD-0333,2025-09-09,Resistance Band Set,Sports & Outdoors,8,379.90,Marmara
+ORD-0334,2025-02-11,Canvas Sneakers,Apparel,3,899.90,Marmara
+ORD-0335,2025-03-06,Denim Jacket,Apparel,6,1499.00,Mediterranean
+ORD-0336,2025-11-02,Desk Lamp,Home & Kitchen,5,749.00,Mediterranean
+ORD-0337,2025-09-16,Yoga Mat,Sports & Outdoors,7,599.90,Marmara
+ORD-0338,2025-12-26,USB-C Charger,Electronics,4,699.90,Mediterranean
+ORD-0339,2025-08-20,Cotton T-Shirt,Apparel,7,349.90,Central Anatolia
+ORD-0340,2025-08-21,Ceramic Mug,Home & Kitchen,7,189.90,Marmara
+ORD-0341,2025-06-10,Ceramic Mug,Home & Kitchen,6,189.90,Central Anatolia
+ORD-0342,2025-07-11,Bluetooth Speaker,Electronics,8,1299.00,Marmara
+ORD-0343,2025-02-16,USB-C Charger,Electronics,2,699.90,Mediterranean
+ORD-0344,2025-02-19,Resistance Band Set,Sports & Outdoors,6,379.90,Aegean
+ORD-0345,2025-10-12,Wireless Mouse,Electronics,6,549.90,Marmara
+ORD-0346,2025-07-30,Canvas Sneakers,Apparel,7,899.90,Marmara
+ORD-0347,2025-05-28,Yoga Mat,Sports & Outdoors,5,599.90,Central Anatolia
+ORD-0348,2025-02-23,Yoga Mat,Sports & Outdoors,4,599.90,Aegean
+ORD-0349,2025-12-03,Glass Food Container,Home & Kitchen,4,329.90,Marmara
+ORD-0350,2025-06-29,Desk Lamp,Home & Kitchen,6,749.00,Marmara
+ORD-0351,2025-05-23,Yoga Mat,Sports & Outdoors,4,599.90,Mediterranean
+ORD-0352,2025-10-15,Yoga Mat,Sports & Outdoors,1,599.90,Black Sea
+ORD-0353,2025-12-03,Resistance Band Set,Sports & Outdoors,5,379.90,Marmara
+ORD-0354,2025-04-03,Denim Jacket,Apparel,5,1499.00,Central Anatolia
+ORD-0355,2025-06-29,Wireless Mouse,Electronics,3,549.90,Aegean
+ORD-0356,2025-10-17,Insulated Water Bottle,Sports & Outdoors,7,449.90,Marmara
+ORD-0357,2025-03-14,Resistance Band Set,Sports & Outdoors,1,379.90,Marmara
+ORD-0358,2025-09-29,Cotton T-Shirt,Apparel,7,349.90,Mediterranean
+ORD-0359,2025-08-21,Canvas Sneakers,Apparel,3,899.90,Central Anatolia
+ORD-0360,2025-06-09,Resistance Band Set,Sports & Outdoors,6,379.90,Black Sea
+ORD-0361,2025-11-02,USB-C Charger,Electronics,1,699.90,Aegean
+ORD-0362,2025-03-22,Yoga Mat,Sports & Outdoors,1,599.90,Marmara
+ORD-0363,2025-05-20,Glass Food Container,Home & Kitchen,7,329.90,Mediterranean
+ORD-0364,2025-11-07,Glass Food Container,Home & Kitchen,7,329.90,Central Anatolia
+ORD-0365,2025-04-21,Desk Lamp,Home & Kitchen,2,749.00,Central Anatolia
+ORD-0366,2025-08-09,USB-C Charger,Electronics,5,699.90,Black Sea
+ORD-0367,2025-09-07,Desk Lamp,Home & Kitchen,5,749.00,Marmara
+ORD-0368,2025-04-23,Ceramic Mug,Home & Kitchen,1,189.90,Marmara
+ORD-0369,2025-04-15,Denim Jacket,Apparel,4,1499.00,Aegean
+ORD-0370,2025-05-11,Denim Jacket,Apparel,6,1499.00,Marmara
+ORD-0371,2025-01-04,Glass Food Container,Home & Kitchen,7,329.90,Aegean
+ORD-0372,2025-03-08,Ceramic Mug,Home & Kitchen,4,189.90,Black Sea
+ORD-0373,2025-10-14,Insulated Water Bottle,Sports & Outdoors,6,449.90,Marmara
+ORD-0374,2025-07-23,Resistance Band Set,Sports & Outdoors,1,379.90,Mediterranean
+ORD-0375,2025-01-10,Glass Food Container,Home & Kitchen,2,329.90,Central Anatolia
+ORD-0376,2025-10-22,Ceramic Mug,Home & Kitchen,7,189.90,Mediterranean
+ORD-0377,2025-05-29,USB-C Charger,Electronics,7,699.90,Marmara
+ORD-0378,2025-06-16,Bluetooth Speaker,Electronics,8,1299.00,Central Anatolia
+ORD-0379,2025-02-15,Ceramic Mug,Home & Kitchen,2,189.90,Aegean
+ORD-0380,2025-08-12,Yoga Mat,Sports & Outdoors,7,599.90,Black Sea
+ORD-0381,2025-02-10,Ceramic Mug,Home & Kitchen,5,189.90,Central Anatolia
+ORD-0382,2025-04-24,Canvas Sneakers,Apparel,3,899.90,Marmara
+ORD-0383,2025-09-19,Insulated Water Bottle,Sports & Outdoors,2,449.90,Black Sea
+ORD-0384,2025-09-19,Cotton T-Shirt,Apparel,6,349.90,Central Anatolia
+ORD-0385,2025-11-27,Bluetooth Speaker,Electronics,4,1299.00,Marmara
+ORD-0386,2025-03-16,Denim Jacket,Apparel,4,1499.00,Aegean
+ORD-0387,2025-11-05,Bluetooth Speaker,Electronics,2,1299.00,Aegean
+ORD-0388,2025-11-18,Glass Food Container,Home & Kitchen,8,329.90,Black Sea
+ORD-0389,2025-10-24,Glass Food Container,Home & Kitchen,6,329.90,Central Anatolia
+ORD-0390,2025-03-19,Glass Food Container,Home & Kitchen,2,329.90,Mediterranean
+ORD-0391,2025-08-15,Insulated Water Bottle,Sports & Outdoors,5,449.90,Central Anatolia
+ORD-0392,2025-10-30,Wireless Mouse,Electronics,6,549.90,Black Sea
+ORD-0393,2025-02-07,Denim Jacket,Apparel,8,1499.00,Mediterranean
+ORD-0394,2025-01-20,Wireless Mouse,Electronics,6,549.90,Central Anatolia
+ORD-0395,2025-02-09,Insulated Water Bottle,Sports & Outdoors,2,449.90,Black Sea
+ORD-0396,2025-11-01,Desk Lamp,Home & Kitchen,7,749.00,Mediterranean
+ORD-0397,2025-10-25,Desk Lamp,Home & Kitchen,1,749.00,Mediterranean
+ORD-0398,2025-10-20,Insulated Water Bottle,Sports & Outdoors,4,449.90,Central Anatolia
+ORD-0399,2025-11-06,Glass Food Container,Home & Kitchen,3,329.90,Marmara
+ORD-0400,2025-08-19,USB-C Charger,Electronics,6,699.90,Marmara
+ORD-0401,2025-09-16,Insulated Water Bottle,Sports & Outdoors,3,449.90,Marmara
+ORD-0402,2025-05-07,Resistance Band Set,Sports & Outdoors,8,379.90,Mediterranean
+ORD-0403,2025-09-26,Desk Lamp,Home & Kitchen,3,749.00,Central Anatolia
+ORD-0404,2025-07-10,Denim Jacket,Apparel,7,1499.00,Mediterranean
+ORD-0405,2025-06-23,Insulated Water Bottle,Sports & Outdoors,1,449.90,Central Anatolia
+ORD-0406,2025-02-03,Canvas Sneakers,Apparel,2,899.90,Black Sea
+ORD-0407,2025-12-14,Ceramic Mug,Home & Kitchen,5,189.90,Central Anatolia
+ORD-0408,2025-12-03,Yoga Mat,Sports & Outdoors,3,599.90,Central Anatolia
+ORD-0409,2025-02-11,Yoga Mat,Sports & Outdoors,3,599.90,Central Anatolia
+ORD-0410,2025-06-08,Insulated Water Bottle,Sports & Outdoors,7,449.90,Aegean
+ORD-0411,2025-11-01,Resistance Band Set,Sports & Outdoors,2,379.90,Central Anatolia
+ORD-0412,2025-10-14,Ceramic Mug,Home & Kitchen,6,189.90,Aegean
+ORD-0413,2025-12-10,Resistance Band Set,Sports & Outdoors,2,379.90,Mediterranean
+ORD-0414,2025-09-18,Canvas Sneakers,Apparel,1,899.90,Central Anatolia
+ORD-0415,2025-06-08,Bluetooth Speaker,Electronics,4,1299.00,Central Anatolia
+ORD-0416,2025-09-06,Cotton T-Shirt,Apparel,4,349.90,Aegean
+ORD-0417,2025-03-21,USB-C Charger,Electronics,5,699.90,Marmara
+ORD-0418,2025-09-17,Desk Lamp,Home & Kitchen,1,749.00,Central Anatolia
+ORD-0419,2025-11-13,Bluetooth Speaker,Electronics,7,1299.00,Aegean
+ORD-0420,2025-03-25,Bluetooth Speaker,Electronics,3,1299.00,Mediterranean
+ORD-0421,2025-01-23,Ceramic Mug,Home & Kitchen,6,189.90,Aegean
+ORD-0422,2025-08-16,Yoga Mat,Sports & Outdoors,5,599.90,Mediterranean
+ORD-0423,2025-04-30,Desk Lamp,Home & Kitchen,4,749.00,Central Anatolia
+ORD-0424,2025-08-29,Cotton T-Shirt,Apparel,6,349.90,Black Sea
+ORD-0425,2025-08-14,Glass Food Container,Home & Kitchen,5,329.90,Mediterranean
+ORD-0426,2025-09-15,Desk Lamp,Home & Kitchen,7,749.00,Aegean
+ORD-0427,2025-04-13,Yoga Mat,Sports & Outdoors,3,599.90,Central Anatolia
+ORD-0428,2025-01-27,Insulated Water Bottle,Sports & Outdoors,8,449.90,Central Anatolia
+ORD-0429,2025-10-11,USB-C Charger,Electronics,2,699.90,Central Anatolia
+ORD-0430,2025-02-12,Bluetooth Speaker,Electronics,5,1299.00,Mediterranean
+ORD-0431,2025-09-20,Bluetooth Speaker,Electronics,7,1299.00,Marmara
+ORD-0432,2025-04-24,Glass Food Container,Home & Kitchen,6,329.90,Marmara
+ORD-0433,2025-08-01,Wireless Mouse,Electronics,7,549.90,Black Sea
+ORD-0434,2025-07-11,Cotton T-Shirt,Apparel,7,349.90,Marmara
+ORD-0435,2025-07-11,Cotton T-Shirt,Apparel,1,349.90,Central Anatolia
+ORD-0436,2025-02-20,Resistance Band Set,Sports & Outdoors,6,379.90,Aegean
+ORD-0437,2025-03-12,Wireless Mouse,Electronics,5,549.90,Mediterranean
+ORD-0438,2025-12-23,Bluetooth Speaker,Electronics,8,1299.00,Mediterranean
+ORD-0439,2025-11-12,Wireless Mouse,Electronics,2,549.90,Marmara
+ORD-0440,2025-05-12,Cotton T-Shirt,Apparel,3,349.90,Black Sea
+ORD-0441,2025-11-08,Desk Lamp,Home & Kitchen,7,749.00,Marmara
+ORD-0442,2025-05-28,Cotton T-Shirt,Apparel,5,349.90,Marmara
+ORD-0443,2025-01-25,Cotton T-Shirt,Apparel,7,349.90,Black Sea
+ORD-0444,2025-08-23,USB-C Charger,Electronics,2,699.90,Mediterranean
+ORD-0445,2025-11-02,Desk Lamp,Home & Kitchen,1,749.00,Black Sea
+ORD-0446,2025-10-22,Cotton T-Shirt,Apparel,3,349.90,Central Anatolia
+ORD-0447,2025-08-08,Wireless Mouse,Electronics,6,549.90,Aegean
+ORD-0448,2025-10-20,Ceramic Mug,Home & Kitchen,3,189.90,Marmara
+ORD-0449,2025-09-26,Canvas Sneakers,Apparel,2,899.90,Black Sea
+ORD-0450,2025-10-06,Desk Lamp,Home & Kitchen,1,749.00,Mediterranean
+ORD-0451,2025-08-29,Wireless Mouse,Electronics,7,549.90,Central Anatolia
+ORD-0452,2025-05-10,Resistance Band Set,Sports & Outdoors,1,379.90,Central Anatolia
+ORD-0453,2025-02-04,Canvas Sneakers,Apparel,4,899.90,Marmara
+ORD-0454,2025-10-25,Resistance Band Set,Sports & Outdoors,6,379.90,Aegean
+ORD-0455,2025-01-23,Canvas Sneakers,Apparel,6,899.90,Aegean
+ORD-0456,2025-12-17,Glass Food Container,Home & Kitchen,8,329.90,Aegean
+ORD-0457,2025-03-11,USB-C Charger,Electronics,8,699.90,Marmara
+ORD-0458,2025-05-31,Cotton T-Shirt,Apparel,1,349.90,Aegean
+ORD-0459,2025-01-22,Canvas Sneakers,Apparel,5,899.90,Black Sea
+ORD-0460,2025-07-23,Desk Lamp,Home & Kitchen,8,749.00,Central Anatolia
+ORD-0461,2025-01-19,Insulated Water Bottle,Sports & Outdoors,4,449.90,Central Anatolia
+ORD-0462,2025-07-02,Wireless Mouse,Electronics,6,549.90,Central Anatolia
+ORD-0463,2025-03-05,Canvas Sneakers,Apparel,7,899.90,Mediterranean
+ORD-0464,2025-08-14,Ceramic Mug,Home & Kitchen,6,189.90,Aegean
+ORD-0465,2025-09-12,Resistance Band Set,Sports & Outdoors,8,379.90,Central Anatolia
+ORD-0466,2025-09-23,Denim Jacket,Apparel,2,1499.00,Mediterranean
+ORD-0467,2025-02-10,Ceramic Mug,Home & Kitchen,3,189.90,Black Sea
+ORD-0468,2025-05-31,Canvas Sneakers,Apparel,2,899.90,Marmara
+ORD-0469,2025-06-17,Insulated Water Bottle,Sports & Outdoors,5,449.90,Central Anatolia
+ORD-0470,2025-08-17,Yoga Mat,Sports & Outdoors,7,599.90,Aegean
+ORD-0471,2025-12-20,Glass Food Container,Home & Kitchen,6,329.90,Mediterranean
+ORD-0472,2025-01-22,Resistance Band Set,Sports & Outdoors,6,379.90,Black Sea
+ORD-0473,2025-08-11,Denim Jacket,Apparel,1,1499.00,Marmara
+ORD-0474,2025-12-10,Insulated Water Bottle,Sports & Outdoors,7,449.90,Central Anatolia
+ORD-0475,2025-09-20,Resistance Band Set,Sports & Outdoors,3,379.90,Marmara
+ORD-0476,2025-03-15,Yoga Mat,Sports & Outdoors,8,599.90,Marmara
+ORD-0477,2025-03-06,USB-C Charger,Electronics,4,699.90,Central Anatolia
+ORD-0478,2025-07-05,Ceramic Mug,Home & Kitchen,1,189.90,Black Sea
+ORD-0479,2025-03-20,Insulated Water Bottle,Sports & Outdoors,8,449.90,Central Anatolia
+ORD-0480,2025-07-10,Glass Food Container,Home & Kitchen,2,329.90,Black Sea
+ORD-0481,2025-03-12,Desk Lamp,Home & Kitchen,6,749.00,Mediterranean
+ORD-0482,2025-06-10,Insulated Water Bottle,Sports & Outdoors,5,449.90,Aegean
+ORD-0483,2025-02-28,Wireless Mouse,Electronics,3,549.90,Mediterranean
+ORD-0484,2025-09-23,Ceramic Mug,Home & Kitchen,2,189.90,Central Anatolia
+ORD-0485,2025-05-14,Resistance Band Set,Sports & Outdoors,8,379.90,Aegean
+ORD-0486,2025-11-10,Denim Jacket,Apparel,8,1499.00,Aegean
+ORD-0487,2025-03-04,Bluetooth Speaker,Electronics,2,1299.00,Mediterranean
+ORD-0488,2025-03-30,Resistance Band Set,Sports & Outdoors,8,379.90,Marmara
+ORD-0489,2025-12-16,Canvas Sneakers,Apparel,6,899.90,Marmara
+ORD-0490,2025-10-09,Desk Lamp,Home & Kitchen,5,749.00,Central Anatolia
+ORD-0491,2025-03-22,Resistance Band Set,Sports & Outdoors,3,379.90,Central Anatolia
+ORD-0492,2025-09-18,Cotton T-Shirt,Apparel,2,349.90,Aegean
+ORD-0493,2025-03-13,Cotton T-Shirt,Apparel,8,349.90,Marmara
+ORD-0494,2025-07-04,Desk Lamp,Home & Kitchen,6,749.00,Mediterranean
+ORD-0495,2025-10-10,Bluetooth Speaker,Electronics,2,1299.00,Marmara
+ORD-0496,2025-06-08,Ceramic Mug,Home & Kitchen,8,189.90,Black Sea
+ORD-0497,2025-07-30,Ceramic Mug,Home & Kitchen,2,189.90,Aegean
+ORD-0498,2025-06-12,Insulated Water Bottle,Sports & Outdoors,2,449.90,Mediterranean
+ORD-0499,2025-08-27,Insulated Water Bottle,Sports & Outdoors,6,449.90,Aegean
+ORD-0500,2025-10-10,Insulated Water Bottle,Sports & Outdoors,3,449.90,Aegean

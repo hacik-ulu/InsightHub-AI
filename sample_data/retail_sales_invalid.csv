@@ -1,0 +1,28 @@
+order_id,order_date,product_name,category,quantity,unit_price,region
+ORD-0001,2025-01-07,Wireless Mouse,Electronics,2,549.90,Marmara
+ORD-0002,2025-02-10,Cotton T-Shirt,Apparel,3,349.90,Aegean
+ORD-0003,2025-03-12,Ceramic Mug,Home & Kitchen,4,189.90,Central Anatolia
+ORD-0004,2025-04-15,Yoga Mat,Sports & Outdoors,1,599.90,Mediterranean
+ORD-0005,2025-05-18,Desk Lamp,Home & Kitchen,2,749.00,Black Sea
+ORD-0006,2025-01-08,,Electronics,2,549.90,Marmara
+ORD-0007,2025-02-11,Cotton T-Shirt,Apparel,,349.90,Aegean
+ORD-0008,2025-03-13,Ceramic Mug,Home & Kitchen,4,189.90,
+ORD-0009,2025-02-30,Yoga Mat,Sports & Outdoors,1,599.90,Mediterranean
+ORD-0010,2025-13-15,Desk Lamp,Home & Kitchen,2,749.00,Black Sea
+ORD-0011,not-a-date,USB-C Charger,Electronics,1,699.90,Marmara
+ORD-0012,2025-04-02,Wireless Mouse,Electronics,-2,549.90,Aegean
+ORD-0013,2025-04-03,Canvas Sneakers,Apparel,-1,899.90,Central Anatolia
+ORD-0014,2025-04-04,Ceramic Mug,Home & Kitchen,0,189.90,Mediterranean
+ORD-0015,2025-04-05,Yoga Mat,Sports & Outdoors,0,599.90,Black Sea
+ORD-0016,2025-05-01,USB-C Charger,Electronics,1,-699.90,Marmara
+ORD-0017,2025-05-02,Desk Lamp,Home & Kitchen,2,-10.00,Aegean
+ORD-0018,2025-05-03,Cotton T-Shirt,Apparel,3,0.00,Central Anatolia
+ORD-0019,2025-05-04,Yoga Mat,Sports & Outdoors,1,0.00,Mediterranean
+ORD-0020,2025-06-01,Ceramic Mug,Home & Kitchen,two,189.90,Black Sea
+ORD-0021,2025-06-02,Wireless Mouse,Electronics,three,549.90,Marmara
+ORD-0022,2025-06-03,Denim Jacket,Apparel,1,free,Aegean
+ORD-0023,2025-06-04,Yoga Mat,Sports & Outdoors,2,unknown,Central Anatolia
+ORD-0024,2025-07-01,Wireless Mouse,Electronics,2,549.90,Marmara
+ORD-0024,2025-07-02,Wireless Mouse,Electronics,3,549.90,Aegean
+ORD-0025,2025-07-03,Ceramic Mug,Home & Kitchen,1,189.90,Mediterranean
+ORD-0025,2025-07-04,Ceramic Mug,Home & Kitchen,4,189.90,Black Sea
