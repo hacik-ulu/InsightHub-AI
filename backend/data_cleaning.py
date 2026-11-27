@@ -21,6 +21,10 @@ class CleaningReport(TypedDict):
     errors: list[ValidationError]
 
 
+class MissingColumnsError(ValueError):
+    """Raised when required columns are absent from a sales dataset."""
+
+
 def clean_sales_csv(path: str | Path) -> tuple[pd.DataFrame, CleaningReport]:
     """Read and clean a CSV without writing to it."""
     return clean_sales(read_sales_csv(path))
@@ -32,7 +36,9 @@ def clean_sales(sales: pd.DataFrame) -> tuple[pd.DataFrame, CleaningReport]:
     errors = validation["errors"]
     missing_columns = [error["column"] for error in errors if error["row_number"] == 1]
     if missing_columns:
-        raise ValueError(f"Missing required columns: {', '.join(missing_columns)}")
+        raise MissingColumnsError(
+            f"Missing required columns: {', '.join(missing_columns)}"
+        )
 
     invalid_rows = {error["row_number"] for error in errors}
     keep = [number not in invalid_rows for number in range(2, len(sales) + 2)]

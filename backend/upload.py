@@ -1,0 +1,88 @@
+"""HTTP upload endpoint for the sales data engine."""
+
+import csv
+from io import StringIO
+
+import pandas as pd
+from fastapi import APIRouter, HTTPException, UploadFile
+
+from .data_cleaning import MissingColumnsError, clean_sales
+from .data_validation import read_sales_csv
+
+MAX_FILE_SIZE = 5 * 1024 * 1024
+CSV_CONTENT_TYPES = {
+    "application/csv",
+    "application/octet-stream",
+    "application/vnd.ms-excel",
+    "text/csv",
+    "text/plain",
+}
+
+router = APIRouter()
+
+
+@router.post(
+    "/upload",
+    responses={
+        400: {"description": "Empty or malformed CSV"},
+        413: {"description": "File exceeds 5 MiB"},
+        415: {"description": "Unsupported file type"},
+        422: {"description": "Missing upload field or required CSV columns"},
+    },
+)
+def upload_sales(file: UploadFile) -> dict[str, object]:
+    """Validate and clean an uploaded CSV and return a five-record preview."""
+    media_type = (file.content_type or "").split(";", 1)[0].strip().lower()
+    if not (file.filename or "").lower().endswith(".csv") or (
+        media_type and media_type not in CSV_CONTENT_TYPES
+    ):
+        raise HTTPException(415, "Upload a CSV file.")
+
+    if file.size is not None and file.size > MAX_FILE_SIZE:
+        raise HTTPException(413, "CSV file exceeds the 5 MiB limit.")
+    content = file.file.read(MAX_FILE_SIZE + 1)
+    if len(content) > MAX_FILE_SIZE:
+        raise HTTPException(413, "CSV file exceeds the 5 MiB limit.")
+
+    sales = _read_uploaded_csv(content)
+    try:
+        cleaned, report = clean_sales(sales)
+    except MissingColumnsError as error:
+        raise HTTPException(422, str(error)) from error
+
+    preview = cleaned.head(5).copy()
+    preview["order_date"] = preview["order_date"].dt.strftime("%Y-%m-%d")
+    return {
+        "total_records": report["total_records"],
+        "valid_records": report["kept_records"],
+        "invalid_records": report["removed_records"],
+        "errors": report["errors"],
+        "preview": preview.to_dict(orient="records"),
+    }
+
+
+def _read_uploaded_csv(content: bytes) -> pd.DataFrame:
+    """Check CSV structure before passing the input to the shared reader."""
+    try:
+        text = content.decode("utf-8-sig")
+        if not text.strip():
+            raise HTTPException(400, "CSV file is empty.")
+        if "\x00" in text:
+            raise csv.Error("Unexpected null character")
+
+        with StringIO(text, newline="") as source:
+            rows = csv.reader(source, strict=True)
+            header = next(rows)
+            if not header or len(set(header)) != len(header):
+                raise csv.Error("Invalid CSV header")
+            for row in rows:
+                if row and len(row) != len(header):
+                    raise csv.Error("Record does not match header width")
+            source.seek(0)
+            sales = read_sales_csv(source)
+    except (UnicodeDecodeError, csv.Error, pd.errors.ParserError) as error:
+        raise HTTPException(400, "Malformed CSV. Use UTF-8 and comma separators.") from error
+
+    if sales.empty:
+        raise HTTPException(400, "CSV file contains no records.")
+    return sales

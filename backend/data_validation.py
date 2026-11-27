@@ -1,7 +1,7 @@
 """Validate retail sales CSV records without changing the source data."""
 
 from pathlib import Path
-from typing import TypedDict
+from typing import TextIO, TypedDict
 
 import pandas as pd
 
@@ -29,11 +29,11 @@ class ValidationResult(TypedDict):
     errors: list[ValidationError]
 
 
-def read_sales_csv(path: str | Path) -> pd.DataFrame:
+def read_sales_csv(source: str | Path | TextIO) -> pd.DataFrame:
     """Read raw sales values as text for validation and cleaning."""
     try:
         return pd.read_csv(
-            path,
+            source,
             dtype="string",
             keep_default_na=False,
             skip_blank_lines=False,
