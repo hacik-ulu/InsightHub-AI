@@ -1,0 +1,21 @@
+[theme]
+base = "light"
+primaryColor = "#2457DC"
+backgroundColor = "#F5F7FB"
+secondaryBackgroundColor = "#EAF0FA"
+textColor = "#14213D"
+borderColor = "#E2E9F2"
+font = "sans-serif"
+headingFontWeights = [750, 700, 700]
+headingFontSizes = ["2.5rem", "1.5rem", "1.2rem"]
+baseRadius = "0.875rem"
+showSidebarBorder = true
+showWidgetBorder = true
+
+[theme.sidebar]
+backgroundColor = "#FFFFFF"
+secondaryBackgroundColor = "#EAF0FF"
+textColor = "#14213D"
+
+[client]
+toolbarMode = "viewer"

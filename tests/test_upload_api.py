@@ -1,5 +1,7 @@
 """Exercise sales CSV uploads through the FastAPI application."""
 
+import csv
+from decimal import Decimal
 from pathlib import Path
 
 import pytest
@@ -44,6 +46,34 @@ def test_upload_reports_results_and_preview(name: str, total: int, valid: int) -
             "column": "product_name",
             "message": "Value is missing or blank.",
         }
+
+    with (SAMPLE_DATA / name).open(encoding="utf-8", newline="") as source:
+        sales = list(csv.DictReader(source))[:valid]
+    quantities = [int(row["quantity"]) for row in sales]
+    expected_revenue = sum(
+        quantity * Decimal(row["unit_price"])
+        for quantity, row in zip(quantities, sales, strict=True)
+    )
+    analytics = result["analytics"]
+    assert analytics["currency"] == "TRY"
+    assert analytics["total_orders"] == valid
+    assert analytics["units_sold"] == sum(quantities)
+    assert Decimal(str(analytics["total_revenue"])) == expected_revenue
+
+
+def test_upload_returns_empty_analytics_when_all_records_are_invalid() -> None:
+    invalid_sale = b"ORD-0001,2025-01-07,Wireless Mouse,Electronics,0,549.90,Marmara\n"
+    response = client.post(
+        "/upload", files={"file": ("sales.csv", HEADER + invalid_sale, "text/csv")}
+    )
+
+    assert response.status_code == 200
+    result = response.json()
+    assert result["valid_records"] == 0
+    assert result["invalid_records"] == 1
+    assert result["preview"] == []
+    assert result["analytics"]["average_order_value"] == 0.0
+    assert result["analytics"]["monthly_revenue"] == []
 
 
 @pytest.mark.parametrize(

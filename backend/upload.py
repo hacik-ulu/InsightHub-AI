@@ -8,6 +8,7 @@ from fastapi import APIRouter, HTTPException, UploadFile
 
 from .data_cleaning import MissingColumnsError, clean_sales
 from .data_validation import read_sales_csv
+from .sales_analytics import calculate_sales_analytics
 
 MAX_FILE_SIZE = 5 * 1024 * 1024
 CSV_CONTENT_TYPES = {
@@ -31,7 +32,7 @@ router = APIRouter()
     },
 )
 def upload_sales(file: UploadFile) -> dict[str, object]:
-    """Validate and clean an uploaded CSV and return a five-record preview."""
+    """Validate an uploaded CSV and report analytics and a five-record preview."""
     media_type = (file.content_type or "").split(";", 1)[0].strip().lower()
     if not (file.filename or "").lower().endswith(".csv") or (
         media_type and media_type not in CSV_CONTENT_TYPES
@@ -50,6 +51,7 @@ def upload_sales(file: UploadFile) -> dict[str, object]:
     except MissingColumnsError as error:
         raise HTTPException(422, str(error)) from error
 
+    analytics = calculate_sales_analytics(cleaned)
     preview = cleaned.head(5).copy()
     preview["order_date"] = preview["order_date"].dt.strftime("%Y-%m-%d")
     return {
@@ -58,6 +60,7 @@ def upload_sales(file: UploadFile) -> dict[str, object]:
         "invalid_records": report["removed_records"],
         "errors": report["errors"],
         "preview": preview.to_dict(orient="records"),
+        "analytics": analytics,
     }
 
 
