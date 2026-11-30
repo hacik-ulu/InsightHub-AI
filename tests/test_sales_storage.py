@@ -14,7 +14,6 @@ from sqlalchemy.orm import Session
 from backend import database
 from backend.data_cleaning import clean_sales
 from backend.data_validation import read_sales_csv
-from backend.main import app
 from backend.sales_storage import Sale, save_sales
 
 HEADER = "order_id,order_date,product_name,category,quantity,unit_price,region\n"
@@ -45,13 +44,11 @@ def test_reads_neon_settings_with_environment_precedence(
 
 
 def test_upload_preserves_first_record_and_inserts_new_orders(
-    test_database: Engine,
+    test_database: Engine, authenticated_client: TestClient,
 ) -> None:
     invalid = "ORD-0002,2025-01-07,Mouse,Electronics,0,549.90,Marmara\n"
-    client = TestClient(app)
-
     def upload(body: str):
-        return client.post(
+        return authenticated_client.post(
             "/upload", files={"file": ("sales.csv", body.encode(), "text/csv")}
         )
 
@@ -100,13 +97,13 @@ def test_failed_batch_rolls_back_new_records(test_database: Engine) -> None:
 
 
 def test_upload_reports_database_failure_without_exposing_details(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, authenticated_client: TestClient,
 ) -> None:
     def unavailable() -> Engine:
         raise database.DatabaseConfigurationError("private connection detail")
 
     monkeypatch.setattr(database, "get_engine", unavailable)
-    response = TestClient(app).post(
+    response = authenticated_client.post(
         "/upload", files={"file": ("sales.csv", (HEADER + FIRST).encode(), "text/csv")}
     )
 

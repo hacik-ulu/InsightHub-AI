@@ -24,7 +24,7 @@ def dashboard(monkeypatch: pytest.MonkeyPatch) -> Iterator[tuple[AppTest, Mock]]
         )
         post = Mock(
             side_effect=lambda _url, **kwargs: backend.post(
-                "/upload", files=kwargs["files"]
+                "/upload", files=kwargs["files"], headers=kwargs["headers"],
             )
         )
         monkeypatch.setattr(requests, "post", post)

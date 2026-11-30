@@ -103,6 +103,13 @@ def _with_cold_start_hint(message: str) -> str:
     return message
 
 
+def _app_access_headers() -> dict[str, str]:
+    key = os.getenv("APP_ACCESS_KEY", "")
+    if not key or any(not "!" <= character <= "~" for character in key):
+        raise APIConfigurationError("API access is not configured on the frontend.")
+    return {"X-App-Key": key}
+
+
 def is_backend_online() -> bool:
     """Return whether the backend reports a healthy status."""
     try:
@@ -126,6 +133,7 @@ def upload_sales_csv(filename: str, content: bytes) -> UploadReport:
         response = requests.post(
             f"{_api_base_url()}/upload",
             files={"file": (filename, content, "text/csv")},
+            headers=_app_access_headers(),
             timeout=UPLOAD_TIMEOUT_SECONDS,
             allow_redirects=False,
         )
@@ -142,6 +150,8 @@ def upload_sales_csv(filename: str, content: bytes) -> UploadReport:
         payload = None
 
     if response.status_code != 200:
+        if response.status_code == 401:
+            raise UploadError("API access was denied. Check the application configuration.")
         detail = payload.get("detail") if isinstance(payload, dict) else None
         if response.status_code in {400, 413, 415, 422, 503} and isinstance(detail, str):
             raise UploadError(detail)
@@ -173,6 +183,7 @@ def ask_sales_question(question: str) -> AnalystReply:
         response = requests.post(
             f"{_api_base_url()}/ai/ask",
             json={"question": question},
+            headers=_app_access_headers(),
             timeout=ASK_TIMEOUT_SECONDS,
             allow_redirects=False,
         )
@@ -189,6 +200,8 @@ def ask_sales_question(question: str) -> AnalystReply:
         payload = None
 
     if response.status_code != 200:
+        if response.status_code == 401:
+            raise AnalystRequestError("API access was denied. Check the application configuration.")
         detail = payload.get("detail") if isinstance(payload, dict) else None
         if response.status_code in {422, 502, 503, 504} and isinstance(detail, str):
             raise AnalystRequestError(detail)

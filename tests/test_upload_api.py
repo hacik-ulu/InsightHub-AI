@@ -8,22 +8,20 @@ import pytest
 from fastapi.testclient import TestClient
 
 from backend import upload
-from backend.main import app
 
 SAMPLE_DATA = Path(__file__).resolve().parents[1] / "sample_data"
 HEADER = b"order_id,order_date,product_name,category,quantity,unit_price,region\n"
 SALE = b"ORD-0001,2025-01-07,Wireless Mouse,Electronics,2,549.90,Marmara\n"
 
-client = TestClient(app)
-
-
 @pytest.mark.parametrize(
     ("name", "total", "valid"),
     [("retail_sales.csv", 500, 500), ("retail_sales_invalid.csv", 27, 5)],
 )
-def test_upload_reports_results_and_preview(name: str, total: int, valid: int) -> None:
+def test_upload_reports_results_and_preview(
+    authenticated_client: TestClient, name: str, total: int, valid: int,
+) -> None:
     with (SAMPLE_DATA / name).open("rb") as source:
-        response = client.post("/upload", files={"file": (name, source, "text/csv")})
+        response = authenticated_client.post("/upload", files={"file": (name, source, "text/csv")})
 
     assert response.status_code == 200
     result = response.json()
@@ -61,9 +59,11 @@ def test_upload_reports_results_and_preview(name: str, total: int, valid: int) -
     assert Decimal(str(analytics["total_revenue"])) == expected_revenue
 
 
-def test_upload_returns_empty_analytics_when_all_records_are_invalid() -> None:
+def test_upload_returns_empty_analytics_when_all_records_are_invalid(
+    authenticated_client: TestClient,
+) -> None:
     invalid_sale = b"ORD-0001,2025-01-07,Wireless Mouse,Electronics,0,549.90,Marmara\n"
-    response = client.post(
+    response = authenticated_client.post(
         "/upload", files={"file": ("sales.csv", HEADER + invalid_sale, "text/csv")}
     )
 
@@ -90,34 +90,37 @@ def test_upload_returns_empty_analytics_when_all_records_are_invalid() -> None:
     ],
 )
 def test_upload_rejects_invalid_files(
-    name: str, content: bytes, media_type: str, status: int, detail: str
+    authenticated_client: TestClient,
+    name: str, content: bytes, media_type: str, status: int, detail: str,
 ) -> None:
-    response = client.post("/upload", files={"file": (name, content, media_type)})
+    response = authenticated_client.post("/upload", files={"file": (name, content, media_type)})
 
     assert response.status_code == status
     assert detail in response.json()["detail"]
 
 
-def test_upload_rejects_files_over_five_mib() -> None:
+def test_upload_rejects_files_over_five_mib(authenticated_client: TestClient) -> None:
     size = 5 * 1024 * 1024 + 1
-    response = client.post(
+    response = authenticated_client.post(
         "/upload", files={"file": ("large.csv", b"x" * size, "text/csv")}
     )
 
     assert response.status_code == 413
 
 
-def test_upload_accepts_file_at_size_limit(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_upload_accepts_file_at_size_limit(
+    authenticated_client: TestClient, monkeypatch: pytest.MonkeyPatch,
+) -> None:
     content = HEADER + SALE
     monkeypatch.setattr(upload, "MAX_FILE_SIZE", len(content))
-    response = client.post("/upload", files={"file": ("sales.csv", content, "text/csv")})
+    response = authenticated_client.post("/upload", files={"file": ("sales.csv", content, "text/csv")})
 
     assert response.status_code == 200
     assert response.json()["valid_records"] == 1
 
 
-def test_health_still_returns_ok() -> None:
-    response = client.get("/health")
+def test_health_still_returns_ok(authenticated_client: TestClient) -> None:
+    response = authenticated_client.get("/health")
 
     assert response.status_code == 200
     assert response.json() == {"status": "ok"}

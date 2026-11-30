@@ -15,6 +15,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from . import database
 from .ai_rate_limit import enforce_ai_rate_limit
+from .authentication import require_app_access
 from .deployment import is_production
 from .sales_storage import Sale
 
@@ -221,8 +222,12 @@ def _format_answer(result: AnalysisResult) -> str:
 
 @router.post(
     "/ai/ask",
-    dependencies=[Depends(enforce_ai_rate_limit)],
-    responses={429: {"description": "AI request limit exceeded"}},
+    dependencies=[Depends(require_app_access), Depends(enforce_ai_rate_limit)],
+    responses={
+        401: {"description": "Missing or invalid application key"},
+        429: {"description": "AI request limit exceeded"},
+        503: {"description": "Application key, AI service, or sales data unavailable"},
+    },
 )
 def ask_sales_question(request: AnalystQuestion) -> AnalystReply:
     """Return an answer grounded in the configured PostgreSQL sales table."""

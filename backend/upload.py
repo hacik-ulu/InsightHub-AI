@@ -4,9 +4,10 @@ import csv
 from io import StringIO
 
 import pandas as pd
-from fastapi import APIRouter, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, HTTPException, UploadFile
 from sqlalchemy.exc import SQLAlchemyError
 
+from .authentication import require_app_access
 from .data_cleaning import MissingColumnsError, clean_sales
 from .data_validation import read_sales_csv
 from .database import DatabaseConfigurationError
@@ -27,12 +28,14 @@ router = APIRouter()
 
 @router.post(
     "/upload",
+    dependencies=[Depends(require_app_access)],
     responses={
         400: {"description": "Empty or malformed CSV"},
+        401: {"description": "Missing or invalid application key"},
         413: {"description": "File exceeds 5 MiB"},
         415: {"description": "Unsupported file type"},
         422: {"description": "Missing upload field or required CSV columns"},
-        503: {"description": "Sales records could not be saved"},
+        503: {"description": "Application key or sales storage unavailable"},
     },
 )
 def upload_sales(file: UploadFile) -> dict[str, object]:

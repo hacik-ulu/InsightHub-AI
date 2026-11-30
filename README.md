@@ -33,6 +33,19 @@ private. Verify the connection and create the `sales` table before starting Fast
 
 ```powershell
 .\.venv\Scripts\python.exe -m backend.sales_storage
+```
+
+Choose a random URL-safe application key. Set `APP_ACCESS_KEY` to the same
+value in each terminal before starting FastAPI and Streamlit. To enter it
+without echoing it to the console, run this PowerShell command in both terminals:
+
+```powershell
+$env:APP_ACCESS_KEY = [System.Net.NetworkCredential]::new('', (Read-Host 'APP_ACCESS_KEY' -AsSecureString)).Password
+```
+
+Start FastAPI in one terminal:
+
+```powershell
 .\.venv\Scripts\python.exe -m uvicorn backend.main:app --no-proxy-headers
 ```
 
@@ -48,10 +61,12 @@ Streamlit uses `http://127.0.0.1:8000` by default. Set `$env:API_BASE_URL` in th
 
 ## CSV upload API
 
-Open [Swagger UI](http://127.0.0.1:8000/docs), expand **POST /upload**, and
-select **Try it out**. Choose `sample_data/retail_sales_invalid.csv` in the
-`file` field and select **Execute**. The expected result is HTTP `200` with
-27 total, 5 valid, and 22 invalid records.
+Use Data Quality in Streamlit or send a multipart `POST /upload` request
+from a trusted server-side client. Set `X-App-Key` to the configured
+application key. `GET /health` remains public. The protected routes return
+`401` for a missing or invalid request key and `503` if `APP_ACCESS_KEY` is
+missing or invalid in the backend environment. The key is read only from the
+process environment, including in local development.
 
 The endpoint accepts a UTF-8, comma-separated CSV of up to 5 MiB in the
 `multipart/form-data` field `file`. Required columns are `order_id`,
@@ -65,10 +80,11 @@ that already exists keeps its original record. Reports describe the current CSV 
 | HTTP status | Meaning |
 | --- | --- |
 | `400` | Empty or malformed CSV. |
+| `401` | Application key header is missing or invalid. |
 | `413` | File exceeds 5 MiB. |
 | `415` | Unsupported file type. |
 | `422` | Required columns or the upload field are missing. |
-| `503` | Valid records could not be saved to PostgreSQL. |
+| `503` | Application key configuration or PostgreSQL storage is unavailable. |
 
 ## AI Data Analyst
 
@@ -86,7 +102,7 @@ It supports total revenue, the best-selling product by units, revenue by
 category or region, and monthly revenue. Optional filters are a calendar
 year and named categories or regions.
 
-You can also call `POST /ai/ask` in Swagger UI with a JSON body:
+Server-side clients can call `POST /ai/ask` with `X-App-Key` and a JSON body:
 
 ```json
 {"question": "Show the monthly revenue trend for 2025."}
@@ -122,8 +138,10 @@ the actual service URLs once the services are created.
    | `TRUST_RENDER_FREE_PROXY` | `true` for the public Render Free service only |
    | `DATABASE_URL` | Your Neon PostgreSQL connection URL |
    | `GEMINI_API_KEY` | Your Gemini Developer API key |
+   | `APP_ACCESS_KEY` | The shared application key used by Streamlit |
 
-2. Supply the two secret values through Render's environment settings. Render
+2. Supply the secret values through Render's environment settings. For an
+   existing Render service, add `APP_ACCESS_KEY` in the dashboard. Render
    provides `PORT` automatically. The backend reads secrets from environment
    variables in production and keeps local `.env` support for development.
 3. Confirm that the target database already has the `sales` table. For a new
@@ -140,12 +158,15 @@ the actual service URLs once the services are created.
 
 1. Create an app from the same repository and `main` branch. Use
    `streamlit_app.py` as the entry point and select Python 3.12 in Advanced settings.
-2. Add these top-level values in Advanced settings → Secrets. The database
-   URL and Gemini key belong in Render.
+2. Add these top-level values in Advanced settings → Secrets. Set the same
+   `APP_ACCESS_KEY` as on Render. Streamlit reads it on the server and sends it
+   only to the protected endpoints. The database URL and Gemini key belong
+   in Render.
 
    ```toml
    APP_ENV = "production"
    API_BASE_URL = "https://insighthub-api-example.onrender.com"
+   APP_ACCESS_KEY = "<same random key configured on Render>"
    ```
 
 3. Open your frontend URL, such as `https://insighthub-example.streamlit.app`,
@@ -156,7 +177,9 @@ Streamlit calls the API from its server, so leave `CORS_ALLOWED_ORIGINS` unset
 for this deployment. If a browser client later needs direct cross-origin
 access, set it on Render to a comma-separated list of exact HTTPS origins,
 such as `https://insighthub-example.streamlit.app`. The API allows only
-`GET` and `POST` with no credentialed cross-origin requests.
+`GET` and `POST` with no credentialed cross-origin requests. Keep the
+application key out of browser JavaScript and use a server-side client for
+the protected routes.
 
 Render Free can sleep after 15 minutes without traffic. The first request can
 take around a minute to wake it. If the Streamlit sidebar shows Offline or a

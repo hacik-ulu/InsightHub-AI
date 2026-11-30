@@ -80,7 +80,7 @@ def mock_post(monkeypatch: pytest.MonkeyPatch) -> Mock:
 
 
 def test_upload_sends_multipart_and_returns_backend_data(
-    monkeypatch: pytest.MonkeyPatch, mock_post: Mock
+    monkeypatch: pytest.MonkeyPatch, mock_post: Mock, app_access_key: str,
 ) -> None:
     monkeypatch.setenv("API_BASE_URL", "https://api.example.test/")
     payload = {
@@ -97,6 +97,7 @@ def test_upload_sends_multipart_and_returns_backend_data(
     mock_post.assert_called_once_with(
         "https://api.example.test/upload",
         files={"file": ("sales.csv", b"sample", "text/csv")},
+        headers={"X-App-Key": app_access_key},
         timeout=(2.0, 30.0),
         allow_redirects=False,
     )

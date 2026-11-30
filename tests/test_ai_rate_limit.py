@@ -25,11 +25,12 @@ def classify(monkeypatch: pytest.MonkeyPatch) -> Mock:
 
 
 def test_limit_ignores_spoofed_headers_and_leaves_other_endpoints_available(
-    monkeypatch: pytest.MonkeyPatch, classify: Mock,
+    monkeypatch: pytest.MonkeyPatch, classify: Mock, app_access_key: str,
 ) -> None:
     monkeypatch.delenv("RENDER", raising=False)
     monkeypatch.setenv("TRUST_RENDER_FREE_PROXY", "true")
-    client = TestClient(app, client=("203.0.113.10", 50000))
+    auth = {"X-App-Key": app_access_key}
+    client = TestClient(app, client=("203.0.113.10", 50000), headers=auth)
 
     for index in range(5):
         headers = {"X-Forwarded-For": f"192.0.2.{index}", "CF-Connecting-IP": f"192.0.2.{index}"}
@@ -47,16 +48,16 @@ def test_limit_ignores_spoofed_headers_and_leaves_other_endpoints_available(
     upload = client.post("/upload", files={"file": ("sales.csv", CSV, "text/csv")})
     assert upload.status_code == 200
     assert upload.json()["valid_records"] == 1
-    other = TestClient(app, client=("203.0.113.11", 50000))
+    other = TestClient(app, client=("203.0.113.11", 50000), headers=auth)
     assert other.post("/ai/ask", json=QUESTION).status_code == 200
 
 
 def test_render_free_limits_by_edge_ip_and_ignores_forwarded_for(
-    monkeypatch: pytest.MonkeyPatch, classify: Mock,
+    monkeypatch: pytest.MonkeyPatch, classify: Mock, app_access_key: str,
 ) -> None:
     monkeypatch.setenv("RENDER", "true")
     monkeypatch.setenv("TRUST_RENDER_FREE_PROXY", "true")
-    client = TestClient(app, client=("10.0.0.5", 50000))
+    client = TestClient(app, client=("10.0.0.5", 50000), headers={"X-App-Key": app_access_key})
 
     for index in range(5):
         response = client.post("/ai/ask", json=QUESTION, headers={
@@ -78,11 +79,11 @@ def test_render_free_limits_by_edge_ip_and_ignores_forwarded_for(
 
 
 def test_missing_or_ambiguous_edge_ips_share_a_fallback_bucket(
-    monkeypatch: pytest.MonkeyPatch, classify: Mock,
+    monkeypatch: pytest.MonkeyPatch, classify: Mock, authenticated_client: TestClient,
 ) -> None:
     monkeypatch.setenv("RENDER", "true")
     monkeypatch.setenv("TRUST_RENDER_FREE_PROXY", "true")
-    client = TestClient(app)
+    client = authenticated_client
 
     for index in range(5):
         response = client.post("/ai/ask", json=QUESTION, headers={

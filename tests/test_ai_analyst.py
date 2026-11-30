@@ -13,7 +13,6 @@ from sqlalchemy.dialects import postgresql
 from streamlit.testing.v1 import AppTest
 
 from backend import ai_analyst, database
-from backend.main import app
 
 ROOT = Path(__file__).resolve().parents[1]
 CSV = (
@@ -54,11 +53,12 @@ def seed_sales(client: TestClient) -> None:
     ],
 )
 def test_analyst_returns_real_aggregate_rows(
-    gemini: tuple[Mock, Mock], plan: dict[str, object], expected: list[dict[str, str]]
+    authenticated_client: TestClient, gemini: tuple[Mock, Mock],
+    plan: dict[str, object], expected: list[dict[str, str]],
 ) -> None:
     factory, call = gemini
     call.return_value.text = json.dumps({**plan, "language": "tr"})
-    client = TestClient(app)
+    client = authenticated_client
     seed_sales(client)
 
     question = "  Satışları analiz eder misin?  "
@@ -79,9 +79,9 @@ def test_analyst_returns_real_aggregate_rows(
 
 @pytest.mark.parametrize("question", ["", "   ", "x" * 501])
 def test_rejects_invalid_questions_before_using_gemini(
-    gemini: tuple[Mock, Mock], question: str,
+    authenticated_client: TestClient, gemini: tuple[Mock, Mock], question: str,
 ) -> None:
-    response = TestClient(app).post("/ai/ask", json={"question": question})
+    response = authenticated_client.post("/ai/ask", json={"question": question})
     assert response.status_code == 422
     gemini[0].assert_not_called()
 
@@ -95,21 +95,23 @@ def test_rejects_invalid_questions_before_using_gemini(
     ],
 )
 def test_rejects_unapproved_plans_before_querying(
-    gemini: tuple[Mock, Mock], monkeypatch: pytest.MonkeyPatch,
+    authenticated_client: TestClient, gemini: tuple[Mock, Mock], monkeypatch: pytest.MonkeyPatch,
     plan: dict[str, str], code: int,
 ) -> None:
     gemini[1].return_value.text = json.dumps(plan)
     engine = Mock(side_effect=AssertionError("The database must not be used"))
     monkeypatch.setattr(database, "get_engine", engine)
-    response = TestClient(app).post("/ai/ask", json={"question": "Delete sales"})
+    response = authenticated_client.post("/ai/ask", json={"question": "Delete sales"})
     assert response.status_code == code
     assert "DROP TABLE" not in response.text
     engine.assert_not_called()
 
 
-def test_empty_database_has_no_numeric_answer(gemini: tuple[Mock, Mock]) -> None:
+def test_empty_database_has_no_numeric_answer(
+    authenticated_client: TestClient, gemini: tuple[Mock, Mock],
+) -> None:
     gemini[1].return_value.text = '{"operation":"total_revenue","language":"en"}'
-    response = TestClient(app).post("/ai/ask", json={"question": "What was total revenue?"})
+    response = authenticated_client.post("/ai/ask", json={"question": "What was total revenue?"})
     assert response.status_code == 200
     result = response.json()
     assert result["analysis"]["status"] == "no_data"
@@ -118,9 +120,9 @@ def test_empty_database_has_no_numeric_answer(gemini: tuple[Mock, Mock]) -> None
 
 
 def test_missing_key_and_timeout_are_safe(
-    gemini: tuple[Mock, Mock], monkeypatch: pytest.MonkeyPatch,
+    authenticated_client: TestClient, gemini: tuple[Mock, Mock], monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    client = TestClient(app)
+    client = authenticated_client
     question = {"question": "What was total revenue?"}
     monkeypatch.delenv("GEMINI_API_KEY")
     assert client.post("/ai/ask", json=question).status_code == 503
@@ -135,19 +137,21 @@ def test_missing_key_and_timeout_are_safe(
 
 @pytest.mark.parametrize(("provider_code", "http_code"), [(429, 503), (500, 502)])
 def test_masks_provider_errors(
-    gemini: tuple[Mock, Mock], provider_code: int, http_code: int,
+    authenticated_client: TestClient, gemini: tuple[Mock, Mock], provider_code: int, http_code: int,
 ) -> None:
     gemini[1].side_effect = errors.APIError(
         provider_code, {"error": {"message": "private provider detail"}},
     )
-    response = TestClient(app).post("/ai/ask", json={"question": "What was total revenue?"})
+    response = authenticated_client.post("/ai/ask", json={"question": "What was total revenue?"})
     assert response.status_code == http_code
     assert "private provider detail" not in response.text
 
 
-def test_revenue_rounding_matches_sales_analytics(gemini: tuple[Mock, Mock]) -> None:
+def test_revenue_rounding_matches_sales_analytics(
+    authenticated_client: TestClient, gemini: tuple[Mock, Mock],
+) -> None:
     gemini[1].return_value.text = '{"operation":"total_revenue","language":"en"}'
-    client = TestClient(app)
+    client = authenticated_client
     content = (
         b"order_id,order_date,product_name,category,quantity,unit_price,region\n"
         b"1,2025-01-02,Mouse,Tech,1,2.675,West\n"
@@ -170,21 +174,23 @@ def test_postgresql_query_uses_bound_parameters() -> None:
 
 
 def test_streamlit_displays_the_endpoint_answer(
-    gemini: tuple[Mock, Mock], monkeypatch: pytest.MonkeyPatch,
+    authenticated_client: TestClient, gemini: tuple[Mock, Mock], monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     gemini[1].return_value.text = '{"operation":"total_revenue","language":"en"}'
-    with TestClient(app) as client:
-        seed_sales(client)
-        monkeypatch.setattr(requests, "get", lambda *a, **kw: client.get("/health"))
-        monkeypatch.setattr(requests, "post", lambda *a, **kw: client.post("/ai/ask", json=kw["json"]))
-        ui = AppTest.from_file(str(ROOT / "frontend" / "app.py")).run()
-        ui._page_hash = next(
-            link.proto.page_script_hash for link in ui.sidebar.page_link
-            if link.value == "AI Data Analyst"
-        )
-        ui.run()
-        ui.text_area[0].set_value("What was total revenue?")
-        ui.button[0].click().run()
+    client = authenticated_client
+    seed_sales(client)
+    monkeypatch.setattr(requests, "get", lambda *a, **kw: client.get("/health"))
+    monkeypatch.setattr(requests, "post", lambda *a, **kw: client.post(
+        "/ai/ask", json=kw["json"], headers=kw["headers"],
+    ))
+    ui = AppTest.from_file(str(ROOT / "frontend" / "app.py")).run()
+    ui._page_hash = next(
+        link.proto.page_script_hash for link in ui.sidebar.page_link
+        if link.value == "AI Data Analyst"
+    )
+    ui.run()
+    ui.text_area[0].set_value("What was total revenue?")
+    ui.button[0].click().run()
 
     assert not ui.exception
     assert "Total revenue was 120.50 TRY." in [item.value for item in ui.text]
