@@ -6,7 +6,7 @@ from typing import Annotated, Literal
 
 import httpx2
 from dotenv import dotenv_values
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from google import genai
 from google.genai import errors, types
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError
@@ -14,6 +14,7 @@ from sqlalchemy import Select, extract, func, select
 from sqlalchemy.exc import SQLAlchemyError
 
 from . import database
+from .ai_rate_limit import enforce_ai_rate_limit
 from .deployment import is_production
 from .sales_storage import Sale
 
@@ -218,7 +219,11 @@ def _format_answer(result: AnalysisResult) -> str:
     return "Gelir dökümü aşağıdaki tabloda." if turkish else "The revenue breakdown is in the table below."
 
 
-@router.post("/ai/ask")
+@router.post(
+    "/ai/ask",
+    dependencies=[Depends(enforce_ai_rate_limit)],
+    responses={429: {"description": "AI request limit exceeded"}},
+)
 def ask_sales_question(request: AnalystQuestion) -> AnalystReply:
     """Return an answer grounded in the configured PostgreSQL sales table."""
     try:

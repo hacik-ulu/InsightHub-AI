@@ -33,7 +33,7 @@ private. Verify the connection and create the `sales` table before starting Fast
 
 ```powershell
 .\.venv\Scripts\python.exe -m backend.sales_storage
-.\.venv\Scripts\python.exe -m uvicorn backend.main:app
+.\.venv\Scripts\python.exe -m uvicorn backend.main:app --no-proxy-headers
 ```
 
 Start Streamlit in a second terminal from the same project root:
@@ -96,6 +96,11 @@ The response includes the question, a grounded answer, and the analysis plan,
 rows, and status. A valid question with no matching records returns `no_data`.
 Questions are limited to 500 characters and grouped results to 50 rows.
 
+`POST /ai/ask` accepts up to **5 requests per IP in a rolling 60-second
+window**. The API rejects excess requests before contacting Gemini with HTTP
+`429` and `Retry-After` in seconds. Streamlit makes server-side requests, so
+users whose requests share a Streamlit egress IP share this limit.
+
 ## Deploy to Render and Streamlit Community Cloud
 
 Use the repository's `main` branch and replace the example URLs below with
@@ -110,10 +115,11 @@ the actual service URLs once the services are created.
    | Setting | Value |
    | --- | --- |
    | Build command | `python -m pip install -r requirements.txt` |
-   | Start command | `python -m uvicorn backend.main:app --host 0.0.0.0 --port "$PORT"` |
+   | Start command | `python -m uvicorn backend.main:app --host 0.0.0.0 --port "$PORT" --no-proxy-headers` |
    | Health check path | `/health` |
    | `PYTHON_VERSION` | `3.12.16` |
    | `APP_ENV` | `production` |
+   | `TRUST_RENDER_FREE_PROXY` | `true` for the public Render Free service only |
    | `DATABASE_URL` | Your Neon PostgreSQL connection URL |
    | `GEMINI_API_KEY` | Your Gemini Developer API key |
 
@@ -157,6 +163,19 @@ take around a minute to wake it. If the Streamlit sidebar shows Offline or a
 request times out, open the deployed `/health` URL, wait until it responds,
 refresh Streamlit, and retry. The client does not automatically resend POST
 requests.
+
+The rate limiter keeps bounded state in memory. Counters reset on sleep,
+restart, or deploy and are not shared between instances or workers. The public
+Render Free service cannot receive private-network traffic, so with
+`TRUST_RENDER_FREE_PROXY=true` and Render's `RENDER=true`, the API uses the
+Cloudflare `CF-Connecting-IP` header from that ingress. An absent or invalid
+edge IP shares a fallback bucket. In other environments the API uses the
+socket peer address. Keep `--no-proxy-headers` enabled so Uvicorn does not
+rewrite that address from `X-Forwarded-For`. Disable the Render Free trust
+setting before moving to any deployment with a direct or private ingress.
+
+See [Render's client IP guidance](https://render.com/articles/host-pocketbase-on-render)
+and [Render Free limitations](https://render.com/docs/free).
 
 See the [Render FastAPI guide](https://render.com/docs/deploy-fastapi) and
 the [Streamlit deployment guide](https://docs.streamlit.io/deploy/streamlit-community-cloud/deploy-your-app/deploy).

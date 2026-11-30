@@ -5,13 +5,15 @@ services:
     plan: free
     branch: main
     buildCommand: python -m pip install -r requirements.txt
-    startCommand: python -m uvicorn backend.main:app --host 0.0.0.0 --port "$PORT"
+    startCommand: python -m uvicorn backend.main:app --host 0.0.0.0 --port "$PORT" --no-proxy-headers
     healthCheckPath: /health
     envVars:
       - key: PYTHON_VERSION
         value: "3.12.16"
       - key: APP_ENV
         value: production
+      - key: TRUST_RENDER_FREE_PROXY
+        value: "true"
       - key: DATABASE_URL
         sync: false
       - key: GEMINI_API_KEY
