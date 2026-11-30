@@ -1,13 +1,16 @@
 """HTTP client for the InsightHub AI frontend."""
 
 import os
-from typing import NotRequired, TypedDict, cast
+from ipaddress import ip_address
+from typing import Literal, NotRequired, TypedDict, cast
+from urllib.parse import urlsplit
 
 import requests
 
 DEFAULT_API_BASE_URL = "http://127.0.0.1:8000"
 HEALTH_TIMEOUT_SECONDS = 2.0
 UPLOAD_TIMEOUT_SECONDS = (2.0, 30.0)
+ASK_TIMEOUT_SECONDS = (2.0, 30.0)
 
 
 Money = float | str
@@ -39,9 +42,65 @@ class UploadError(Exception):
     """An upload failure with a message suitable for the interface."""
 
 
+class AnalystRequestError(Exception):
+    """An AI Analyst request failure safe to show in the interface."""
+
+
+class APIConfigurationError(ValueError):
+    """The deployed frontend has no usable backend URL."""
+
+
+class AnalystResult(TypedDict):
+    status: Literal["ok", "no_data"]
+    currency: str
+    rows: list[dict[str, str]]
+    truncated: bool
+
+
+class AnalystReply(TypedDict):
+    question: str
+    answer: str
+    analysis: AnalystResult
+
+
+def _is_production() -> bool:
+    return os.getenv("APP_ENV", "").strip().lower() == "production"
+
+
 def _api_base_url() -> str:
-    base_url = os.getenv("API_BASE_URL", "").strip() or DEFAULT_API_BASE_URL
-    return base_url.rstrip("/")
+    base_url = os.getenv("API_BASE_URL", "").strip().rstrip("/")
+    if not _is_production():
+        return base_url or DEFAULT_API_BASE_URL
+
+    try:
+        parsed = urlsplit(base_url)
+        parsed.port
+        host = (parsed.hostname or "").rstrip(".").lower()
+        local = host == "localhost" or host.endswith(".localhost")
+        if host:
+            try:
+                address = ip_address(host)
+                local = address.is_loopback or address.is_unspecified or local
+                if getattr(address, "ipv4_mapped", None):
+                    local = local or address.ipv4_mapped.is_loopback
+            except ValueError:
+                pass
+        if (
+            parsed.scheme == "https" and host and not local
+            and parsed.username is None and parsed.password is None
+            and "?" not in base_url and "#" not in base_url
+            and not any(character.isspace() for character in base_url)
+        ):
+            return base_url
+    except ValueError:
+        pass
+    raise APIConfigurationError("Set API_BASE_URL to the deployed backend HTTPS URL.")
+
+
+def _with_cold_start_hint(message: str) -> str:
+    if _is_production():
+        return f"{message} The backend may be waking up. Wait a minute, then try again."
+    return message
 
 
 def is_backend_online() -> bool:
@@ -55,7 +114,7 @@ def is_backend_online() -> bool:
         if response.status_code != 200:
             return False
         payload = response.json()
-    except requests.RequestException:
+    except (requests.RequestException, APIConfigurationError):
         return False
 
     return isinstance(payload, dict) and payload.get("status") == "ok"
@@ -70,12 +129,12 @@ def upload_sales_csv(filename: str, content: bytes) -> UploadReport:
             timeout=UPLOAD_TIMEOUT_SECONDS,
             allow_redirects=False,
         )
-    except requests.Timeout as error:
-        raise UploadError("The analysis timed out. Please try again.") from error
-    except requests.RequestException as error:
-        raise UploadError(
-            "Could not reach the backend. Check that it is running and try again."
-        ) from error
+    except APIConfigurationError as error:
+        raise UploadError(str(error)) from None
+    except requests.Timeout:
+        raise UploadError(_with_cold_start_hint("The upload timed out.")) from None
+    except requests.RequestException:
+        raise UploadError(_with_cold_start_hint("Could not reach the backend.")) from None
 
     try:
         payload = response.json()
@@ -84,8 +143,12 @@ def upload_sales_csv(filename: str, content: bytes) -> UploadReport:
 
     if response.status_code != 200:
         detail = payload.get("detail") if isinstance(payload, dict) else None
-        if response.status_code in {400, 413, 415, 422} and isinstance(detail, str):
+        if response.status_code in {400, 413, 415, 422, 503} and isinstance(detail, str):
             raise UploadError(detail)
+        if response.status_code in {502, 503, 504}:
+            raise UploadError(_with_cold_start_hint(
+                f"The backend is temporarily unavailable (HTTP {response.status_code})."
+            ))
         raise UploadError(f"The analysis failed (HTTP {response.status_code}).")
 
     if isinstance(payload, dict):
@@ -102,3 +165,46 @@ def upload_sales_csv(filename: str, content: bytes) -> UploadReport:
             return cast(UploadReport, payload)
 
     raise UploadError("The backend returned an unexpected analysis response.")
+
+
+def ask_sales_question(question: str) -> AnalystReply:
+    """Submit a sales question to FastAPI and return its grounded answer."""
+    try:
+        response = requests.post(
+            f"{_api_base_url()}/ai/ask",
+            json={"question": question},
+            timeout=ASK_TIMEOUT_SECONDS,
+            allow_redirects=False,
+        )
+    except APIConfigurationError as error:
+        raise AnalystRequestError(str(error)) from None
+    except requests.Timeout:
+        raise AnalystRequestError(_with_cold_start_hint("The request timed out.")) from None
+    except requests.RequestException:
+        raise AnalystRequestError(_with_cold_start_hint("Could not reach the backend.")) from None
+
+    try:
+        payload = response.json()
+    except requests.exceptions.JSONDecodeError:
+        payload = None
+
+    if response.status_code != 200:
+        detail = payload.get("detail") if isinstance(payload, dict) else None
+        if response.status_code in {422, 502, 503, 504} and isinstance(detail, str):
+            raise AnalystRequestError(detail)
+        if response.status_code in {502, 503, 504}:
+            raise AnalystRequestError(_with_cold_start_hint(
+                f"The backend is temporarily unavailable (HTTP {response.status_code})."
+            ))
+        raise AnalystRequestError(f"The AI request failed (HTTP {response.status_code}).")
+
+    if isinstance(payload, dict) and isinstance(payload.get("answer"), str):
+        analysis = payload.get("analysis")
+        if (
+            isinstance(analysis, dict)
+            and analysis.get("status") in ("ok", "no_data")
+            and isinstance(analysis.get("rows"), list)
+            and all(isinstance(row, dict) for row in analysis["rows"])
+        ):
+            return cast(AnalystReply, payload)
+    raise AnalystRequestError("The backend returned an unexpected answer.")

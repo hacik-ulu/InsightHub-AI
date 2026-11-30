@@ -5,10 +5,13 @@ from io import StringIO
 
 import pandas as pd
 from fastapi import APIRouter, HTTPException, UploadFile
+from sqlalchemy.exc import SQLAlchemyError
 
 from .data_cleaning import MissingColumnsError, clean_sales
 from .data_validation import read_sales_csv
+from .database import DatabaseConfigurationError
 from .sales_analytics import calculate_sales_analytics
+from .sales_storage import save_sales
 
 MAX_FILE_SIZE = 5 * 1024 * 1024
 CSV_CONTENT_TYPES = {
@@ -29,6 +32,7 @@ router = APIRouter()
         413: {"description": "File exceeds 5 MiB"},
         415: {"description": "Unsupported file type"},
         422: {"description": "Missing upload field or required CSV columns"},
+        503: {"description": "Sales records could not be saved"},
     },
 )
 def upload_sales(file: UploadFile) -> dict[str, object]:
@@ -54,6 +58,13 @@ def upload_sales(file: UploadFile) -> dict[str, object]:
     analytics = calculate_sales_analytics(cleaned)
     preview = cleaned.head(5).copy()
     preview["order_date"] = preview["order_date"].dt.strftime("%Y-%m-%d")
+    try:
+        save_sales(cleaned)
+    except (DatabaseConfigurationError, SQLAlchemyError):
+        raise HTTPException(
+            503, "Sales records could not be saved. Try again later."
+        ) from None
+
     return {
         "total_records": report["total_records"],
         "valid_records": report["kept_records"],

@@ -7,7 +7,7 @@ venv/
 .env
 .env.*
 !/.env.example
-/.streamlit/secrets.toml
+**/.streamlit/secrets.toml
 secrets/
 credentials.json
 service-account*.json

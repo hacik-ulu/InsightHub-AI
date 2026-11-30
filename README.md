@@ -4,7 +4,7 @@ InsightHub AI is a business intelligence workspace for retail and e-commerce sal
 
 - **Data Quality** shows record counts, a quality score, row-level validation errors, and up to five cleaned records.
 - **Sales Analytics** reuses the most recent analysis in the current Streamlit session. It shows total revenue, orders, units sold, average order value, and interactive charts by month, category, region, and top product. All sales metrics use the full cleaned dataset and monetary values use TRY.
-- The sidebar shows the API connection status. **AI Data Analyst** is a placeholder for a future feature.
+- The sidebar shows the API connection status. **AI Data Analyst** answers Turkish and English questions about sales saved in PostgreSQL.
 
 ## Project structure
 
@@ -15,7 +15,7 @@ InsightHub AI is a business intelligence workspace for retail and e-commerce sal
 | `sample_data/` | Synthetic datasets for demonstrations and local development. |
 | `tests/` | Automated tests for the application. |
 
-The project targets Python 3.12. `requirements.txt` lists the dependencies. `.env.example` documents environment variables. The CSV upload API requires no credentials.
+The project targets Python 3.12. `requirements.txt` lists the dependencies. `.env.example` documents environment variables. The backend uses a PostgreSQL connection to store valid sales records.
 
 ## Run locally on Windows
 
@@ -27,16 +27,19 @@ py -3.12 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 ```
 
-Start FastAPI in one terminal:
+Copy `.env.example` to `.env` if needed and set `DATABASE_URL` in `.env` to your
+Neon connection URL, or set it in the backend process environment. Keep the URL
+private. Verify the connection and create the `sales` table before starting FastAPI:
 
 ```powershell
+.\.venv\Scripts\python.exe -m backend.sales_storage
 .\.venv\Scripts\python.exe -m uvicorn backend.main:app
 ```
 
 Start Streamlit in a second terminal from the same project root:
 
 ```powershell
-.\.venv\Scripts\python.exe -m streamlit run frontend/app.py
+.\.venv\Scripts\python.exe -m streamlit run streamlit_app.py
 ```
 
 Open [the Streamlit workspace](http://localhost:8501). In **Data Quality**, choose `sample_data/retail_sales_invalid.csv` and click **Analyze Data**. The example contains 27 total, 5 valid, and 22 invalid records. Open **Sales Analytics** to explore the valid sales from the same upload. The clean example, `sample_data/retail_sales.csv`, contains 500 valid records.
@@ -56,6 +59,8 @@ The endpoint accepts a UTF-8, comma-separated CSV of up to 5 MiB in the
 The JSON response includes `total_records`, `valid_records`, `invalid_records`,
 `errors` with CSV row numbers, `preview` with up to five cleaned records, and
 `analytics` with TRY totals and revenue breakdowns for the full cleaned dataset.
+An upload saves new valid records in one PostgreSQL transaction. An `order_id`
+that already exists keeps its original record. Reports describe the current CSV upload.
 
 | HTTP status | Meaning |
 | --- | --- |
@@ -63,10 +68,102 @@ The JSON response includes `total_records`, `valid_records`, `invalid_records`,
 | `413` | File exceeds 5 MiB. |
 | `415` | Unsupported file type. |
 | `422` | Required columns or the upload field are missing. |
+| `503` | Valid records could not be saved to PostgreSQL. |
+
+## AI Data Analyst
+
+Set `GEMINI_API_KEY` in the backend environment or in the project's local
+`.env` file, then restart FastAPI. Use a Gemini Developer API key and keep it
+private. The backend sends the question to Gemini 3.5 Flash-Lite to select
+an analysis. It supplies no database rows or credentials to Gemini. Ask about
+sales aggregates and avoid including private information in questions.
+
+In Streamlit, upload a synthetic CSV through **Data Quality** and click
+**Analyze Data** to save the valid sales. Open **AI Data Analyst** and ask
+`2025 yılında toplam satış geliri neydi?` or `Compare revenue by region.`
+The analyst uses all matching saved orders, including previous uploads.
+It supports total revenue, the best-selling product by units, revenue by
+category or region, and monthly revenue. Optional filters are a calendar
+year and named categories or regions.
+
+You can also call `POST /ai/ask` in Swagger UI with a JSON body:
+
+```json
+{"question": "Show the monthly revenue trend for 2025."}
+```
+
+The response includes the question, a grounded answer, and the analysis plan,
+rows, and status. A valid question with no matching records returns `no_data`.
+Questions are limited to 500 characters and grouped results to 50 rows.
+
+## Deploy to Render and Streamlit Community Cloud
+
+Use the repository's `main` branch and replace the example URLs below with
+the actual service URLs once the services are created.
+
+### FastAPI on Render
+
+1. Connect the GitHub repository in Render and use the root `render.yaml`
+   as a Blueprint. For manual setup, create a Python Web Service from the
+   repository root, select the Free instance, and use these settings:
+
+   | Setting | Value |
+   | --- | --- |
+   | Build command | `python -m pip install -r requirements.txt` |
+   | Start command | `python -m uvicorn backend.main:app --host 0.0.0.0 --port "$PORT"` |
+   | Health check path | `/health` |
+   | `PYTHON_VERSION` | `3.12.16` |
+   | `APP_ENV` | `production` |
+   | `DATABASE_URL` | Your Neon PostgreSQL connection URL |
+   | `GEMINI_API_KEY` | Your Gemini Developer API key |
+
+2. Supply the two secret values through Render's environment settings. Render
+   provides `PORT` automatically. The backend reads secrets from environment
+   variables in production and keeps local `.env` support for development.
+3. Confirm that the target database already has the `sales` table. For a new
+   database, run `python -m backend.sales_storage` once in a trusted environment
+   configured for that database. This creates a missing table without deleting
+   records. Use synthetic data for the public demo.
+4. After deployment, verify `/health` at a URL such as
+   `https://insighthub-api-example.onrender.com/health`. This checks API
+   availability. To verify PostgreSQL and Gemini together, ask a supported
+   question about saved demo data. AI queries are parameterized and run in a
+   read-only PostgreSQL transaction with a five-second statement timeout.
+
+### Frontend on Streamlit Community Cloud
+
+1. Create an app from the same repository and `main` branch. Use
+   `streamlit_app.py` as the entry point and select Python 3.12 in Advanced settings.
+2. Add these top-level values in Advanced settings → Secrets. The database
+   URL and Gemini key belong in Render.
+
+   ```toml
+   APP_ENV = "production"
+   API_BASE_URL = "https://insighthub-api-example.onrender.com"
+   ```
+
+3. Open your frontend URL, such as `https://insighthub-example.streamlit.app`,
+   and verify the backend status. In production the client requires a deployed
+   HTTPS backend URL. The localhost default is for local development.
+
+Streamlit calls the API from its server, so leave `CORS_ALLOWED_ORIGINS` unset
+for this deployment. If a browser client later needs direct cross-origin
+access, set it on Render to a comma-separated list of exact HTTPS origins,
+such as `https://insighthub-example.streamlit.app`. The API allows only
+`GET` and `POST` with no credentialed cross-origin requests.
+
+Render Free can sleep after 15 minutes without traffic. The first request can
+take around a minute to wake it. If the Streamlit sidebar shows Offline or a
+request times out, open the deployed `/health` URL, wait until it responds,
+refresh Streamlit, and retry. The client does not automatically resend POST
+requests.
+
+See the [Render FastAPI guide](https://render.com/docs/deploy-fastapi) and
+the [Streamlit deployment guide](https://docs.streamlit.io/deploy/streamlit-community-cloud/deploy-your-app/deploy).
 
 ## Tests
 
-Run the suite from the project root. The command keeps temporary test files inside the ignored virtual environment, which can also help on Windows systems with restricted temporary directory access:
+Run the suite from the project root. Tests use an isolated in-memory database and mock Gemini. The command keeps temporary test files inside the ignored virtual environment, which can also help on Windows systems with restricted temporary directory access:
 
 ```powershell
 .\.venv\Scripts\python.exe -m pytest -v --basetemp=.venv/pytest_tmp -p no:cacheprovider
