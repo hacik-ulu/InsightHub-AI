@@ -24,7 +24,7 @@ Reason = Literal[
     "metric_required", "period_required", "comparison_targets_required",
     "net_profit", "forecast", "invalid_parameters", "other",
 ]
-Outcome = Literal["supported", "ambiguous", "missing_data", "no_matching_records"]
+Outcome = Literal["supported", "ambiguous", "missing_data", "no_matching_records", "unsupported"]
 Label = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
 LabelFilter = Annotated[list[Label], Field(min_length=1, max_length=8)]
 CalendarYear = Annotated[int, Field(strict=True, ge=1, le=9999)]
@@ -161,6 +161,9 @@ class ComparisonResult(BaseModel):
     percentage_change: str | None = None
     missing: list[str] = Field(default_factory=list)
     zero_baseline: bool = False
+    direction: Literal["increase", "decrease", "unchanged"] | None = Field(
+        default=None, exclude_if=lambda value: value is None,
+    )
 
 
 class AnalysisResult(BaseModel):

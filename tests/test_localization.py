@@ -7,7 +7,9 @@ import pytest
 import requests
 
 from frontend import api_client
-from localization import Language, distinct_labels, format_currency, format_number, format_percent
+from frontend.ai_analyst import _display_answer
+from frontend.api_client import AnalystReply
+from localization import Language, distinct_labels, format_analysis_answer, format_currency, format_number, format_percent
 
 
 @pytest.mark.parametrize(
@@ -66,3 +68,43 @@ def test_connection_and_upload_errors_use_selected_language(monkeypatch: pytest.
     post.return_value.json.return_value = {"detail": "Missing required columns: region"}
     with pytest.raises(api_client.UploadError, match=r"Eksik zorunlu sütunlar: Bölge \(region\)"):
         api_client.upload_sales_csv("sales.csv", b"invalid", "tr")
+
+
+def test_legacy_comparison_payload_does_not_replace_authoritative_answer() -> None:
+    reply: AnalystReply = {
+        "question": "Compare revenue in two regions", "answer": "Fark: 25,00 ₺.",
+        "analysis": {
+            "plan": {"operation": "group_comparison", "metric": "revenue", "group_by": "region"},
+            "status": "ok", "currency": "TRY", "truncated": False,
+            "rows": [{"region": "A", "revenue": "50.00"}, {"region": "B", "revenue": "25.00"}],
+        },
+    }
+    assert _display_answer(reply, "tr", "tr") == reply["answer"]
+    assert _display_answer(reply, "en", "tr") == reply["answer"]
+
+    reply["analysis"]["comparison"] = {"difference": "-25.00", "direction": "decrease"}
+    assert "Difference: ₺25.00." in _display_answer(reply, "en", "tr")
+
+
+def test_legacy_missing_data_has_an_explanation_during_a_mixed_deployment(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    response = Mock(status_code=422, headers={"X-Analysis-Outcome": "missing_data"})
+    response.json.return_value = {"detail": "Unrecognized error from an older backend"}
+    monkeypatch.setattr("requests.post", Mock(return_value=response))
+    with pytest.raises(api_client.AnalystRequestError) as exc:
+        api_client.ask_sales_question("What was net profit?", "tr")
+    assert exc.value.outcome == "missing_data"
+    assert str(exc.value) == "Bu analiz için gereken veriler mevcut değil."
+
+
+@pytest.mark.parametrize("language", ["tr", "en"])
+def test_zero_baseline_preserves_financial_difference_without_percentage(language: Language) -> None:
+    answer = format_analysis_answer(
+        {"operation": "percentage_change", "metric": "revenue"},
+        [{"period": "2024", "revenue": "0.00"}, {"period": "2025", "revenue": "1.55"}],
+        language, comparison={"difference": "1.55", "direction": "increase", "zero_baseline": True},
+    )
+    assert ("Fark: 1,55 ₺." if language == "tr" else "Difference: ₺1.55.") in answer
+    assert ("Başlangıç değeri sıfır" if language == "tr" else "baseline is zero") in answer
+    assert "%" not in answer

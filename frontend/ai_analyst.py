@@ -4,7 +4,7 @@ import streamlit as st
 
 from frontend.api_client import AnalystReply, AnalystRequestError, ask_sales_question
 from frontend.ui import current_language, localized_table, page_heading
-from localization import COLUMN_LABELS, format_analysis_answer, translate
+from localization import COLUMN_LABELS, Language, format_analysis_answer, translate
 
 EXAMPLES = (
     "What was total revenue in 2025?",
@@ -13,6 +13,26 @@ EXAMPLES = (
     "What percentage of total revenue comes from Marmara?",
 )
 REPLY_KEY = "analyst_reply"
+REPLY_LANGUAGE_KEY = "analyst_reply_language"
+
+
+def _display_answer(reply: AnalystReply, language: Language, original_language: Language) -> str:
+    """Use the authoritative API answer and relocalize complete cached evidence."""
+    if language == original_language:
+        return reply["answer"]
+    answers = []
+    for item in [reply["analysis"], *reply.get("additional_analyses", [])]:
+        plan = item.get("plan")
+        comparison = item.get("comparison")
+        if not plan or (
+            item["rows"] and plan.get("operation") in {"group_comparison", "period_comparison", "percentage_change"}
+            and not comparison
+        ):
+            return reply["answer"]
+        answers.append(format_analysis_answer(
+            plan, item["rows"], language, outcome=item.get("outcome"), comparison=comparison,
+        ))
+    return "\n".join(answers)
 
 
 def render_ai_analyst() -> None:
@@ -44,6 +64,7 @@ def render_ai_analyst() -> None:
         try:
             with st.spinner(translate("Analyzing your question…", language)):
                 st.session_state[REPLY_KEY] = ask_sales_question(question.strip(), language)
+                st.session_state[REPLY_LANGUAGE_KEY] = language
         except AnalystRequestError as error:
             if error.outcome in {"missing_data", "unsupported"}:
                 st.info(str(error))
@@ -56,16 +77,9 @@ def render_ai_analyst() -> None:
         return
 
     results = [reply["analysis"], *reply.get("additional_analyses", [])]
-    plans = [item.get("plan") for item in results]
-    answers = [
-        format_analysis_answer(
-            plan, item["rows"], language, outcome=item.get("outcome"), comparison=item.get("comparison"),
-        )
-        for plan, item in zip(plans, results, strict=True) if plan is not None
-    ]
     with st.container(border=True, key="analyst-answer"):
         st.subheader(translate("Answer", language), anchor=False)
-        st.text("\n".join(answers) if len(answers) == len(results) else reply["answer"])
+        st.text(_display_answer(reply, language, st.session_state.get(REPLY_LANGUAGE_KEY, language)))
         for result in results:
             if result["rows"]:
                 localized_table(

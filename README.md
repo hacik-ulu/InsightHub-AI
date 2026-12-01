@@ -129,11 +129,13 @@ The optional `language` field accepts `en` or `tr`. When omitted, the analyst
 uses the language detected from the question.
 When present, `additional_analyses` contains the second and third results in
 request order. Analysis results retain their `ok` or `no_data` status and
-also report an `outcome`. Comparisons include a `comparison` summary.
-Ambiguous questions return a clarification with no query rows. Unsupported,
-unavailable-metric, invalid-plan and service errors keep the HTTP error
-contract and use the `X-Analysis-Outcome` header for analyst errors. Questions
-are limited to 500 characters and grouped results to 50 rows.
+also report an `outcome`. Comparisons include a `comparison` summary with
+the signed difference and direction, and a percentage where it is defined.
+Ambiguous questions, unsupported requests, and unavailable metrics return
+an explanatory answer with HTTP 200 and no query rows. Invalid requests
+still receive HTTP 422, and invalid provider plans and service errors use
+the HTTP error contract with `X-Analysis-Outcome` for analyst errors.
+Questions are limited to 500 characters and grouped results to 50 rows.
 
 `POST /ai/ask` accepts up to **5 requests per IP in a rolling 60-second
 window**. The API rejects excess requests before contacting Gemini with HTTP

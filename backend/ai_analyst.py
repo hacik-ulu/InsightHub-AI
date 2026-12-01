@@ -27,6 +27,19 @@ GEMINI_MODEL = "gemini-3.5-flash-lite"
 MAX_QUESTION_LENGTH = 500
 EXPLICIT_YEAR = re.compile(r"(?<!\w)(?:19|20|21)\d{2}(?!\d)")
 EXPLICIT_DATE = re.compile(r"(?<!\d)\d{4}-\d{2}-\d{2}(?!\d)")
+VAGUE_RANK = re.compile(r"\b(?:best|worst|strongest|weakest|en iyi|en kötü|en başarılı)\b")
+RANK_TARGET = re.compile(r"\b(?:product\w*|categor\w*|region\w*|ürün\w*|kategori\w*|bölge\w*)\b")
+RANK_METRIC = re.compile(
+    r"\b(?:revenues?|turnover|units?|quantit\w*|order\w*|profits?|value|sold|"
+    r"selling|ciro\w*|gelir\w*|adet\w*|sipariş\w*|tutar\w*|k[aâ]r\w*|satan|satılan)\b",
+)
+COMPARISON_REQUEST = re.compile(
+    r"\b(?:compar\w*|versus|vs|by how much|karşılaştır\w*|kıyasla\w*|arasındaki fark)\b",
+)
+PERCENT_CHANGE_REQUEST = re.compile(
+    r"(?=.*(?:\bpercent\w*\b|\byüzde\w*\b|%))"
+    r"(?=.*\b(?:chang\w*|increas\w*|decreas\w*|grow\w*|declin\w*|değiş\w*|art\w*|düş\w*|azal\w*)\b)",
+)
 SYSTEM_INSTRUCTION = f"""
 Classify a Turkish or English question about actual sales records. Return only
 the structured analysis plan. Never output SQL, data values, or an answer.
@@ -50,10 +63,15 @@ Use top_n=1 when an explicit metric and a single highest/lowest group are reques
 Use group_comparison to compare exactly two named categories, products, or
 regions in the order requested. Set group_by, metric (excluding revenue_share),
 and the two targets in the corresponding categories, products, or regions list.
+Use it for questions asking which of two named groups is higher or the
+difference between them. Do not select a grouped breakdown for a comparison.
 Use period_comparison for comparing two periods, and percentage_change when a
 percentage change is asked. Put the baseline first and the later or compared
 period second in periods. Set one direct metric. In each period use year,
 month, year plus month, or start_date plus end_date (inclusive ISO dates).
+Questions using "by what percentage", "percent increase or decrease", "yüzde
+kaç değişti", or "yüzdelik artış/azalış" require percentage_change rather than
+a monthly breakdown. For a request to count orders, use metric order_count.
 For a month without a year, leave year unset. It covers that calendar month
 across all saved years. Never invent a year. Example: January to February
 revenue change uses periods [{{"month": 1}}, {{"month": 2}}] and metric revenue.
@@ -173,6 +191,44 @@ def _provider_schema() -> dict:
     return schema
 
 
+def _resolve_intent(question: str, plan: AnalysisPlan) -> AnalysisPlan:
+    """Repair a lossy plan only when the request and existing parameters suffice."""
+    if plan.operation == "clarify" or (plan.operation == "unsupported" and plan.reason not in {None, "other"}):
+        return plan
+    wording = question.casefold().replace("\u0307", "")
+    target = RANK_TARGET.search(wording)
+    if target and VAGUE_RANK.search(wording) and not RANK_METRIC.search(wording):
+        reason = (
+            "product_ranking_metric_required" if target[0].startswith(("product", "ürün"))
+            else "ranking_metric_required"
+        )
+        return AnalysisPlan(operation="clarify", reason=reason, language=plan.language)
+    if plan.additional_analyses:
+        return plan
+    if plan.operation == "period_comparison" and PERCENT_CHANGE_REQUEST.search(wording):
+        return AnalysisPlan.model_validate({**plan.model_dump(), "operation": "percentage_change"})
+    if PERCENT_CHANGE_REQUEST.search(wording) and (
+        plan.operation == "monthly_revenue"
+        or (plan.operation == "aggregate" and plan.group_by in {"month", "year"})
+    ):
+        raise AnalystError(502, "The AI service returned an invalid analysis plan.")
+    if plan.operation not in {"aggregate", "revenue_by_category", "revenue_by_region"}:
+        return plan
+    group = {"revenue_by_category": "category", "revenue_by_region": "region"}.get(
+        plan.operation, plan.group_by,
+    )
+    targets = {"category": plan.categories, "product": plan.products, "region": plan.regions}.get(group or "")
+    if (
+        COMPARISON_REQUEST.search(wording) and targets and len(targets) == 2
+        and plan.metric != "revenue_share" and plan.sort is None
+    ):
+        return AnalysisPlan.model_validate({
+            **plan.model_dump(), "operation": "group_comparison", "group_by": group,
+            "metric": plan.metric or "revenue",
+        })
+    return plan
+
+
 def classify_question(question: str) -> AnalysisPlan:
     """Ask Gemini for a constrained plan and validate it locally."""
     api_key = os.getenv("GEMINI_API_KEY", "").strip()
@@ -216,7 +272,7 @@ def classify_question(question: str) -> AnalysisPlan:
         raise AnalystError(502, "The AI service could not analyze the question.") from None
 
     try:
-        plan = AnalysisPlan.model_validate_json(response.text or "")
+        plan = _resolve_intent(question, AnalysisPlan.model_validate_json(response.text or ""))
         if _preserves_explicit_dates(question, plan):
             return plan
     except ValidationError:
@@ -233,10 +289,14 @@ def query_sales(plan: AnalysisPlan) -> list[AnalysisResult]:
     )
     for step in steps:
         if step.operation == "unsupported":
-            outcome = {
-                "net_profit": "missing_data", "invalid_parameters": "invalid_request",
-            }.get(step.reason or "", "unsupported")
-            raise AnalystError(422, intent_message(step.reason, DEFAULT_LANGUAGE), outcome=outcome)
+            if step.reason == "invalid_parameters":
+                raise AnalystError(
+                    422, intent_message(step.reason, DEFAULT_LANGUAGE), outcome="invalid_request",
+                )
+            return [AnalysisResult(
+                plan=step, status="no_data", rows=[],
+                outcome="missing_data" if step.reason == "net_profit" else "unsupported",
+            )]
         if step.operation == "clarify":
             return [AnalysisResult(plan=step, status="no_data", rows=[], outcome="ambiguous")]
 

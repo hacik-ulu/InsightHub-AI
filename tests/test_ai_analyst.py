@@ -92,7 +92,7 @@ def test_rejects_invalid_questions_before_using_gemini(
 @pytest.mark.parametrize(
     ("plan", "code"),
     [
-        ({"operation": "unsupported", "language": "en"}, 422),
+        ({"operation": "unsupported", "language": "en"}, 200),
         ({"operation": "total_revenue", "language": "en", "sql": "DROP TABLE sales"}, 502),
         ({"operation": "delete_sales", "language": "en"}, 502),
     ],
@@ -107,6 +107,8 @@ def test_rejects_unapproved_plans_before_querying(
     response = authenticated_client.post("/ai/ask", json={"question": "Delete sales"})
     assert response.status_code == code
     assert "DROP TABLE" not in response.text
+    if code == 200:
+        assert response.json()["analysis"]["outcome"] == "unsupported"
     engine.assert_not_called()
 
 
@@ -444,7 +446,7 @@ def test_analyst_rejects_unknown_language(
     ("operation", "status", "key", "expected"),
     [
         ("total_revenue", 200, "answer", "Eşleşen satış kaydı bulunamadı."),
-        ("unsupported", 422, "detail", "Bu soru desteklenmiyor."),
+        ("unsupported", 200, "answer", "Bu soru desteklenmiyor."),
     ],
 )
 def test_analyst_localizes_empty_and_unsupported_answers(
@@ -492,7 +494,7 @@ def dynamic_sales(authenticated_client: TestClient) -> TestClient:
             {"operation": "group_comparison", "metric": "revenue", "group_by": "region",
              "regions": ["Marmara", "Ege"]},
             [{"region": "Marmara", "revenue": "335.00"}, {"region": "Aegean", "revenue": "100.00"}],
-            ("Ege: 100,00 ₺. Fark (ikinci eksi birinci): -235,00 ₺.", "Aegean: ₺100.00. Difference"),
+            ("Ege: 100,00 ₺. Fark: 235,00 ₺.", "Aegean: ₺100.00. Difference: ₺235.00."),
         ),
         (
             ("Ortalama sipariş tutarı nedir?", "What is the average order value?"),
@@ -547,7 +549,7 @@ def test_dynamic_questions_in_both_languages(
     ("questions", "operation", "reason", "outcome", "messages"),
     [
         (("En iyi ürün hangisi?", "What is the best product?"), "clarify", "product_ranking_metric_required",
-         "ambiguous", ("satış adedine göre mi", "by units sold or total revenue")),
+         "ambiguous", ("satış adedine göre mi", "by total revenue or units sold")),
         (("Şirketin net kârı ne kadar?", "What is our company's net profit?"), "unsupported", "net_profit",
          "missing_data", ("maliyet ve gider", "costs and expenses")),
         (("Gelecek yıl ne kadar satış yapacağız?", "How much will we sell next year?"), "unsupported", "forecast",
@@ -564,15 +566,10 @@ def test_intent_outcomes_do_not_query_sales(
     engine = Mock(side_effect=AssertionError("The database must not be used"))
     monkeypatch.setattr(database, "get_engine", engine)
     response = authenticated_client.post("/ai/ask", json={"question": questions[index], "language": language})
-    if operation == "clarify":
-        assert response.status_code == 200
-        assert response.json()["analysis"]["outcome"] == outcome
-        assert not response.json()["analysis"]["rows"]
-        assert messages[index] in response.json()["answer"]
-    else:
-        assert response.status_code == 422
-        assert response.headers["X-Analysis-Outcome"] == outcome
-        assert messages[index] in response.json()["detail"]
+    assert response.status_code == 200
+    assert response.json()["analysis"]["outcome"] == outcome
+    assert not response.json()["analysis"]["rows"]
+    assert messages[index] in response.json()["answer"]
     engine.assert_not_called()
     gemini[1].assert_called_once()
 
@@ -741,3 +738,147 @@ def test_bottom_ranked_share_label_matches_sort_order(
     assert response.status_code == 200
     assert response.json()["analysis"]["rows"][0]["percentage_share"] == "6.31"
     assert "Bottom 1" in response.json()["answer"]
+
+
+@pytest.mark.parametrize(
+    ("question", "language", "amount", "higher"),
+    [
+        ("Marmara ile Ege'nin cirolarını kıyasla.", "tr", "Fark: 235,00 ₺.", "Marmara, Ege"),
+        ("Compare sales revenue in Marmara versus Aegean.", "en", "Difference: ₺235.00.", "Marmara is higher"),
+    ],
+)
+def test_comparison_reuses_targets_from_a_legacy_breakdown_plan(
+    dynamic_sales: TestClient, gemini: tuple[Mock, Mock], question: str, language: str, amount: str, higher: str,
+) -> None:
+    gemini[1].return_value.text = json.dumps({
+        "operation": "revenue_by_region", "regions": ["Marmara", "Aegean"], "language": language,
+    })
+    response = dynamic_sales.post("/ai/ask", json={"question": question})
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["analysis"]["plan"]["operation"] == "group_comparison"
+    assert payload["analysis"]["comparison"]["difference"] == "-235.00"
+    assert payload["analysis"]["comparison"]["direction"] == "decrease"
+    assert amount in payload["answer"]
+    assert higher in payload["answer"]
+    gemini[1].assert_called_once()
+
+
+@pytest.mark.parametrize(
+    ("month_order", "language", "question", "change", "phrase"),
+    [
+        ((1, 2), "tr", "Ciro ocaktan şubata yüzde kaç arttı?", "87.50", "Ciro %87,50 arttı."),
+        ((2, 1), "en", "What was the percentage change from February to January?", "-46.67",
+         "Revenue decreased by 46.67% from February"),
+    ],
+)
+def test_percentage_question_leads_with_direction_even_from_a_period_comparison_plan(
+    dynamic_sales: TestClient, gemini: tuple[Mock, Mock], month_order: tuple[int, int],
+    language: str, question: str, change: str, phrase: str,
+) -> None:
+    gemini[1].return_value.text = json.dumps({
+        "operation": "period_comparison", "metric": "revenue", "language": language,
+        "periods": [{"month": month} for month in month_order],
+    })
+    response = dynamic_sales.post("/ai/ask", json={"question": question})
+    assert response.status_code == 200
+    payload = response.json()
+    result = payload["analysis"]
+    assert result["plan"]["operation"] == "percentage_change"
+    assert result["comparison"]["percentage_change"] == change
+    assert 0 <= payload["answer"].index(phrase) < payload["answer"].index("₺")
+    gemini[1].assert_called_once()
+
+
+def test_percentage_question_cannot_silently_fall_back_to_a_monthly_breakdown(
+    authenticated_client: TestClient, gemini: tuple[Mock, Mock], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    gemini[1].return_value.text = '{"operation":"monthly_revenue","language":"tr"}'
+    engine = Mock(side_effect=AssertionError("A mismatched plan must not query sales"))
+    monkeypatch.setattr(database, "get_engine", engine)
+    response = authenticated_client.post("/ai/ask", json={"question": "Ciro ocaktan şubata yüzde kaç değişti?"})
+    assert response.status_code == 502
+    assert response.headers["X-Analysis-Outcome"] == "temporary_service_error"
+    engine.assert_not_called()
+    gemini[1].assert_called_once()
+
+
+@pytest.mark.parametrize(
+    ("question", "language"),
+    [
+        ("En başarılı ürünümüz hangisi?", "tr"),
+        ("Which product performed best?", "en"),
+    ],
+)
+def test_vague_ranking_does_not_execute_an_assumed_metric(
+    authenticated_client: TestClient, gemini: tuple[Mock, Mock], monkeypatch: pytest.MonkeyPatch,
+    question: str, language: str,
+) -> None:
+    gemini[1].return_value.text = json.dumps({"operation": "top_product", "language": language})
+    engine = Mock(side_effect=AssertionError("An ambiguous ranking must not query sales"))
+    monkeypatch.setattr(database, "get_engine", engine)
+    response = authenticated_client.post("/ai/ask", json={"question": question})
+    assert response.status_code == 200
+    assert response.json()["analysis"]["outcome"] == "ambiguous"
+    assert response.json()["analysis"]["plan"]["reason"] == "product_ranking_metric_required"
+    engine.assert_not_called()
+    gemini[1].assert_called_once()
+
+
+def test_explicit_ranking_metric_still_executes(
+    dynamic_sales: TestClient, gemini: tuple[Mock, Mock],
+) -> None:
+    gemini[1].return_value.text = '{"operation":"top_product","language":"en"}'
+    response = dynamic_sales.post("/ai/ask", json={"question": "Which product performed best by units sold?"})
+    assert response.status_code == 200
+    assert response.json()["analysis"]["rows"] == [
+        {"product_name": "Mouse", "units_sold": "7", "revenue": "130.00"},
+    ]
+
+
+def test_year_month_region_and_category_restrict_the_same_sales_scope(
+    dynamic_sales: TestClient, gemini: tuple[Mock, Mock],
+) -> None:
+    gemini[1].return_value.text = json.dumps({
+        "operation": "aggregate", "metric": "revenue", "year": 2025, "month": 1,
+        "regions": ["Marmara"], "categories": ["Elektronik"], "language": "tr",
+    })
+    response = dynamic_sales.post("/ai/ask", json={"question": "Ocak 2025'te Marmara elektronik cirosu?"})
+    assert response.status_code == 200
+    assert response.json()["analysis"]["rows"] == [{"revenue": "40.00"}]
+    assert "40,00 ₺" in response.json()["answer"]
+    assert "Oca 2025" in response.json()["answer"]
+
+
+@pytest.mark.parametrize(
+    ("language", "question", "answer"),
+    [
+        ("tr", "Toplam kaç siparişimiz var?", "Sipariş Sayısı: 9."),
+        ("en", "How many distinct orders were placed?", "Order Count: 9."),
+    ],
+)
+def test_order_count_is_not_formatted_as_money(
+    dynamic_sales: TestClient, gemini: tuple[Mock, Mock], language: str, question: str, answer: str,
+) -> None:
+    gemini[1].return_value.text = json.dumps({
+        "operation": "aggregate", "metric": "order_count", "language": language,
+    })
+    response = dynamic_sales.post("/ai/ask", json={"question": question})
+    assert response.status_code == 200
+    assert response.json()["analysis"]["rows"] == [{"order_count": "9"}]
+    assert response.json()["answer"] == answer
+
+
+def test_order_count_comparison_difference_is_not_money(
+    dynamic_sales: TestClient, gemini: tuple[Mock, Mock],
+) -> None:
+    gemini[1].return_value.text = json.dumps({
+        "operation": "group_comparison", "metric": "order_count", "language": "en",
+        "group_by": "region", "regions": ["Aegean", "Marmara"],
+    })
+    response = dynamic_sales.post("/ai/ask", json={"question": "Compare order counts in Aegean and Marmara"})
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["analysis"]["comparison"]["difference"] == "2"
+    assert "Difference: 2." in payload["answer"]
+    assert "₺" not in payload["answer"]

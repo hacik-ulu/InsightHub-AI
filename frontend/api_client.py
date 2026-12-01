@@ -1,13 +1,14 @@
 """HTTP client for the InsightHub AI frontend."""
 
 import os
+from collections.abc import Mapping
 from ipaddress import ip_address
 from typing import Literal, NotRequired, TypedDict, cast
 from urllib.parse import urlsplit
 
 import requests
 
-from localization import DEFAULT_LANGUAGE, Language, format_number, localize_api_detail, translate
+from localization import DEFAULT_LANGUAGE, Language, format_number, intent_message, localize_api_detail, translate
 
 DEFAULT_API_BASE_URL = "http://127.0.0.1:8000"
 HEALTH_TIMEOUT_SECONDS = 2.0
@@ -56,13 +57,13 @@ class APIConfigurationError(ValueError):
 
 
 class AnalystResult(TypedDict):
-    plan: NotRequired[dict[str, object]]
+    plan: NotRequired[Mapping[str, object]]
     status: Literal["ok", "no_data"]
     currency: str
     rows: list[dict[str, str]]
     truncated: bool
     outcome: NotRequired[str]
-    comparison: NotRequired[dict[str, object]]
+    comparison: NotRequired[Mapping[str, object]]
 
 
 class AnalystReply(TypedDict):
@@ -247,6 +248,10 @@ def ask_sales_question(question: str, language: Language | None = None) -> Analy
             outcome = response.headers.get("X-Analysis-Outcome")
             if not outcome:
                 outcome = "unsupported" if response.status_code == 422 else "temporary_service_error"
+            if outcome == "missing_data":
+                fallback = translate("The data needed for this analysis is unavailable.", display_language)
+            elif outcome == "unsupported":
+                fallback = intent_message(None, display_language)
             raise AnalystRequestError(
                 localize_api_detail(detail, display_language, fallback), outcome=outcome,
             )

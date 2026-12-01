@@ -138,8 +138,8 @@ _TURKISH = {
     "Sales data is temporarily unavailable.": "Satış verilerine geçici olarak erişilemiyor.",
     "Should I rank by units sold or total revenue?":
         "Sıralamayı satış adedine göre mi, toplam ciroya göre mi yapmamı istersiniz?",
-    "Should I find the best product by units sold or total revenue?":
-        "En iyi ürünü satış adedine göre mi, yoksa toplam ciroya göre mi belirlememi istersiniz?",
+    "Should I find the best product by total revenue or units sold?":
+        "En iyi ürünü toplam ciroya göre mi, yoksa satış adedine göre mi belirlememi istersiniz?",
     "Which metric should I use: revenue, units sold, order count, or average order value?":
         "Hangi metriği kullanayım: ciro, satış adedi, sipariş sayısı veya ortalama sipariş tutarı?",
     "Which month, year, or date range should I analyze?":
@@ -147,7 +147,8 @@ _TURKISH = {
     "Which two groups or periods would you like to compare?":
         "Hangi iki grubu veya dönemi karşılaştırmamı istersiniz?",
     "I cannot calculate net profit because sales data does not include costs and expenses. I can analyze total revenue.":
-        "Satış verilerinde maliyet ve gider bilgileri bulunmadığından net kârı hesaplayamıyorum. Toplam ciroyu analiz edebilirim.",
+        "Mevcut satış verilerinde maliyet ve gider bilgileri bulunmadığından net kârı hesaplayamıyorum. Ancak toplam cironuzu analiz edebilirim.",
+    "The data needed for this analysis is unavailable.": "Bu analiz için gereken veriler mevcut değil.",
     "Sales forecasting is not supported. I can analyze past sales and monthly changes.":
         "Satış tahmini şu anda desteklenmiyor. Geçmiş satış performansını ve aylık değişimleri analiz edebilirim.",
     "The requested limits or dates are invalid. Use a valid date range and request between 1 and 20 ranked results.":
@@ -171,8 +172,16 @@ _TURKISH = {
     "Period: {period}.": "Dönem: {period}.",
     "{metric}: {amount}.": "{metric}: {amount}.",
     "{label}: {amount}.": "{label}: {amount}.",
-    "Difference (second minus first): {amount}.": "Fark (ikinci eksi birinci): {amount}.",
-    "Change from the first period: {change}.": "İlk döneme göre değişim: {change}.",
+    "Difference: {amount}.": "Fark: {amount}.",
+    "{higher} is higher than {lower} for {metric}.": "{metric} açısından {higher}, {lower} değerinden daha yüksek.",
+    "{first} and {second} have the same value for {metric}.": "{metric} açısından {first} ve {second} eşit.",
+    "{metric} increased by {change} from {first} to {second}.":
+        "Başlangıç dönemi {first}, bitiş dönemi {second}. {metric} {change} arttı.",
+    "{metric} decreased by {change} from {first} to {second}.":
+        "Başlangıç dönemi {first}, bitiş dönemi {second}. {metric} {change} azaldı.",
+    "{metric} did not change ({change}) from {first} to {second}.":
+        "Başlangıç dönemi {first}, bitiş dönemi {second}. {metric} değişmedi ({change}).",
+    "less than {amount}": "{amount} altında",
     "There are no matching records for {labels}. A difference cannot be calculated.":
         "{labels} için eşleşen kayıt yok. Fark hesaplanamıyor.",
     "Percentage change is undefined because the baseline is zero.":
@@ -227,7 +236,7 @@ _FULL_MONTHS = {
 }
 _INTENT_MESSAGES = {
     "ranking_metric_required": "Should I rank by units sold or total revenue?",
-    "product_ranking_metric_required": "Should I find the best product by units sold or total revenue?",
+    "product_ranking_metric_required": "Should I find the best product by total revenue or units sold?",
     "metric_required": "Which metric should I use: revenue, units sold, order count, or average order value?",
     "period_required": "Which month, year, or date range should I analyze?",
     "comparison_targets_required": "Which two groups or periods would you like to compare?",
@@ -236,6 +245,10 @@ _INTENT_MESSAGES = {
     "invalid_parameters": "The requested limits or dates are invalid. Use a valid date range and request between 1 and 20 ranked results.",
 }
 _DEFAULT_INTENT = "This question is not supported. Ask about revenue, best-selling products, or sales trends."
+_LEGACY_DETAILS = {
+    "Satış verilerinde maliyet ve gider bilgileri bulunmadığından net kârı hesaplayamıyorum. Toplam ciroyu analiz edebilirim.":
+        _INTENT_MESSAGES["net_profit"],
+}
 _METRIC_LABELS = {
     "revenue": "Revenue", "units_sold": "Units Sold", "order_count": "Order Count",
     "average_order_value": "Average Order Value", "revenue_share": "Revenue Share",
@@ -258,6 +271,7 @@ def translate(message: str, language: Language, **values: str) -> str:
 
 def localize_api_detail(detail: str, language: Language, fallback: str) -> str:
     """Translate known API details and fall back safely for unknown messages."""
+    detail = _LEGACY_DETAILS.get(detail, detail)
     if language == "en":
         return detail
     if detail in _TURKISH or detail in _TURKISH.values():
@@ -373,13 +387,14 @@ def _with_period(answer: str, plan: Mapping[str, object], language: Language) ->
 
 def _comparison_answer(
     rows: Sequence[Mapping[str, str]], field: str, metric: str,
-    comparison: Mapping[str, object], language: Language,
+    comparison: Mapping[str, object], language: Language, *, lead_with_change: bool,
 ) -> str:
+    labels = [_display_group(field, row[field], language) for row in rows]
     statements = [
         translate("{label}: {amount}.", language,
-                  label=_display_group(field, row[field], language),
+                  label=label,
                   amount=_display_metric(row[metric], metric, language))
-        for row in rows
+        for label, row in zip(labels, rows, strict=True)
     ]
     missing = comparison.get("missing")
     difference = comparison.get("difference")
@@ -389,14 +404,41 @@ def _comparison_answer(
         statements.append(translate(
             "There are no matching records for {labels}. A difference cannot be calculated.", language, labels=names,
         ))
-    if isinstance(difference, str):
-        statements.append(translate(
-            "Difference (second minus first): {amount}.", language,
-            amount=_display_metric(difference, metric, language),
-        ))
-    if isinstance(change, str):
-        statements.append(translate("Change from the first period: {change}.", language,
-                                    change=format_percent(change, language)))
+    if len(labels) == 2 and isinstance(difference, str):
+        signed_difference = Decimal(difference)
+        direction = comparison.get("direction")
+        if direction not in ("increase", "decrease", "unchanged"):
+            signed_value = Decimal(change) if isinstance(change, str) and not signed_difference else signed_difference
+            direction = "increase" if signed_value > 0 else "decrease" if signed_value < 0 else "unchanged"
+        metric_label = translate(_METRIC_LABELS[metric], language)
+        amount = _display_metric(str(signed_difference.copy_abs()), metric, language)
+        if not signed_difference and direction != "unchanged" and metric in {"revenue", "average_order_value"}:
+            amount = translate("less than {amount}", language, amount=format_currency("0.01", language))
+        statements.append(translate("Difference: {amount}.", language, amount=amount))
+
+        if isinstance(change, str):
+            change_amount = Decimal(change).copy_abs()
+            percent = format_percent(change_amount, language)
+            if not change_amount and direction != "unchanged":
+                percent = translate("less than {amount}", language, amount=format_percent("0.01", language))
+            template = {
+                "increase": "{metric} increased by {change} from {first} to {second}.",
+                "decrease": "{metric} decreased by {change} from {first} to {second}.",
+                "unchanged": "{metric} did not change ({change}) from {first} to {second}.",
+            }[direction]
+            summary = translate(template, language, metric=metric_label, change=percent, first=labels[0], second=labels[1])
+            statements.insert(0 if lead_with_change else len(statements), summary)
+        elif direction == "unchanged":
+            statements.append(translate(
+                "{first} and {second} have the same value for {metric}.", language,
+                first=labels[0], second=labels[1], metric=metric_label,
+            ))
+        else:
+            higher, lower = labels if direction == "decrease" else labels[::-1]
+            statements.append(translate(
+                "{higher} is higher than {lower} for {metric}.", language,
+                higher=higher, lower=lower, metric=metric_label,
+            ))
     if comparison.get("zero_baseline"):
         statements.append(translate("Percentage change is undefined because the baseline is zero.", language))
     return " ".join(statements)
@@ -408,7 +450,7 @@ def format_analysis_answer(
 ) -> str:
     """Describe a computed analysis in the requested display language."""
     operation = plan["operation"]
-    if operation == "clarify":
+    if operation in {"clarify", "unsupported"}:
         return intent_message(plan.get("reason"), language)
     if not rows:
         if outcome == "missing_data" and comparison is None:
@@ -422,6 +464,7 @@ def format_analysis_answer(
     if comparison is not None:
         return _comparison_answer(
             rows, field if operation == "group_comparison" else "period", metric, comparison, language,
+            lead_with_change=operation == "percentage_change",
         )
     if operation == "total_revenue" or (operation == "aggregate" and not plan.get("group_by")):
         amount = _display_metric(first[metric], metric, language)

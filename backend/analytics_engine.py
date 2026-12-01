@@ -230,6 +230,7 @@ def comparison_summary(
             percentage_change=_formatted(difference * 100 / baseline, "percentage_change")
             if include_percent and baseline else None,
             zero_baseline=include_percent and not baseline,
+            direction="increase" if difference > 0 else "decrease" if difference < 0 else "unchanged",
         )
 
 
