@@ -45,7 +45,10 @@ def render_ai_analyst() -> None:
             with st.spinner(translate("Analyzing your question…", language)):
                 st.session_state[REPLY_KEY] = ask_sales_question(question.strip(), language)
         except AnalystRequestError as error:
-            st.error(str(error))
+            if error.outcome in {"missing_data", "unsupported"}:
+                st.info(str(error))
+            else:
+                st.error(str(error))
             return
 
     reply: AnalystReply | None = st.session_state.get(REPLY_KEY)
@@ -55,7 +58,9 @@ def render_ai_analyst() -> None:
     results = [reply["analysis"], *reply.get("additional_analyses", [])]
     plans = [item.get("plan") for item in results]
     answers = [
-        format_analysis_answer(plan, item["rows"], language)
+        format_analysis_answer(
+            plan, item["rows"], language, outcome=item.get("outcome"), comparison=item.get("comparison"),
+        )
         for plan, item in zip(plans, results, strict=True) if plan is not None
     ]
     with st.container(border=True, key="analyst-answer"):

@@ -15,6 +15,7 @@ from sqlalchemy.dialects import postgresql
 from streamlit.testing.v1 import AppTest
 
 from backend import ai_analyst, database
+from backend.analytics_engine import comparison_summary
 
 ROOT = Path(__file__).resolve().parents[1]
 CSV = (
@@ -456,3 +457,287 @@ def test_analyst_localizes_empty_and_unsupported_answers(
     )
     assert response.status_code == status
     assert response.json()[key].startswith(expected)
+
+
+@pytest.fixture
+def dynamic_sales(authenticated_client: TestClient) -> TestClient:
+    content = CSV.splitlines()[0] + b"\n" + (
+        b"1,2024-01-05,Mouse,Electronics,2,15,Marmara\n"
+        b"2,2024-02-15,Shirt,Apparel,2,10,Aegean\n"
+        b"3,2025-01-05,Mouse,Electronics,2,20,Marmara\n"
+        b"4,2025-01-15,Shirt,Apparel,1,10,Aegean\n"
+        b"5,2025-02-10,Mouse,Electronics,3,20,Marmara\n"
+        b"6,2025-02-21,Mug,Home & Kitchen,2,35,Aegean\n"
+        b"7,2025-03-01,Band,Sports & Outdoors,1,200,Marmara\n"
+        b"8,2025-03-10,Keyboard,Electronics,4,30,Black Sea\n"
+        b"9,2025-04-15,Shirt,Apparel,1,5,Marmara\n"
+    )
+    response = authenticated_client.post("/upload", files={"file": ("sales.csv", content, "text/csv")})
+    assert response.status_code == 200
+    assert response.json()["valid_records"] == 9
+    return authenticated_client
+
+
+@pytest.mark.parametrize("language", ["tr", "en"])
+@pytest.mark.parametrize(
+    ("questions", "spec", "expected", "localized"),
+    [
+        (
+            ("Mart 2025'te toplam ciro ne kadar?", "What was total revenue in March 2025?"),
+            {"operation": "aggregate", "metric": "revenue", "year": 2025, "month": 3},
+            [{"revenue": "320.00"}], ("320,00 ₺", "₺320.00"),
+        ),
+        (
+            ("Marmara ve Ege bölgelerinin cirolarını karşılaştır.", "Compare revenue in Marmara and Aegean."),
+            {"operation": "group_comparison", "metric": "revenue", "group_by": "region",
+             "regions": ["Marmara", "Ege"]},
+            [{"region": "Marmara", "revenue": "335.00"}, {"region": "Aegean", "revenue": "100.00"}],
+            ("Ege: 100,00 ₺. Fark (ikinci eksi birinci): -235,00 ₺.", "Aegean: ₺100.00. Difference"),
+        ),
+        (
+            ("Ortalama sipariş tutarı nedir?", "What is the average order value?"),
+            {"operation": "aggregate", "metric": "average_order_value"},
+            [{"average_order_value": "61.67"}], ("61,67 ₺", "₺61.67"),
+        ),
+        (
+            ("Ocak ayında Marmara bölgesindeki elektronik satışlarının cirosu nedir?",
+             "What was January revenue for electronics in Marmara?"),
+            {"operation": "aggregate", "metric": "revenue", "month": 1,
+             "regions": ["Marmara"], "categories": ["Elektronik"]},
+            [{"revenue": "70.00"}], ("Ocak (kayıtlı tüm yıllar)", "January (all saved years)"),
+        ),
+        (
+            ("En düşük ciro yapan 3 kategori hangileri?", "Which 3 categories have the lowest revenue?"),
+            {"operation": "top_n", "metric": "revenue", "group_by": "category", "top_n": 3, "sort": "asc"},
+            [{"category": "Apparel", "revenue": "35.00"}, {"category": "Home & Kitchen", "revenue": "70.00"},
+             {"category": "Sports & Outdoors", "revenue": "200.00"}],
+            ("Giyim: 35,00 ₺", "Apparel: ₺35.00"),
+        ),
+        (
+            ("Ocaktan şubata ciro yüzde kaç değişti?", "What was the percentage change from January to February?"),
+            {"operation": "percentage_change", "metric": "revenue", "periods": [{"month": 1}, {"month": 2}]},
+            [{"period": "month:1", "revenue": "80.00"}, {"period": "month:2", "revenue": "150.00"}],
+            ("%87,50", "87.50%"),
+        ),
+    ],
+)
+def test_dynamic_questions_in_both_languages(
+    dynamic_sales: TestClient, gemini: tuple[Mock, Mock], language: str,
+    questions: tuple[str, str], spec: dict[str, object], expected: list[dict[str, str]],
+    localized: tuple[str, str],
+) -> None:
+    index = 0 if language == "tr" else 1
+    gemini[1].return_value.text = json.dumps({**spec, "language": language})
+    response = dynamic_sales.post("/ai/ask", json={"question": questions[index], "language": language})
+    assert response.status_code == 200, response.text
+    payload = response.json()
+    assert payload["analysis"]["outcome"] == "supported"
+    assert payload["analysis"]["rows"] == expected
+    assert localized[index] in payload["answer"]
+    if spec["operation"] in {"group_comparison", "percentage_change"}:
+        comparison = payload["analysis"]["comparison"]
+        expected_difference = "-235.00" if spec["operation"] == "group_comparison" else "70.00"
+        assert comparison["difference"] == expected_difference
+    gemini[1].assert_called_once()
+    assert gemini[1].call_args.kwargs["contents"] == questions[index]
+
+
+@pytest.mark.parametrize("language", ["tr", "en"])
+@pytest.mark.parametrize(
+    ("questions", "operation", "reason", "outcome", "messages"),
+    [
+        (("En iyi ürün hangisi?", "What is the best product?"), "clarify", "product_ranking_metric_required",
+         "ambiguous", ("satış adedine göre mi", "by units sold or total revenue")),
+        (("Şirketin net kârı ne kadar?", "What is our company's net profit?"), "unsupported", "net_profit",
+         "missing_data", ("maliyet ve gider", "costs and expenses")),
+        (("Gelecek yıl ne kadar satış yapacağız?", "How much will we sell next year?"), "unsupported", "forecast",
+         "unsupported", ("Satış tahmini", "Sales forecasting")),
+    ],
+)
+def test_intent_outcomes_do_not_query_sales(
+    authenticated_client: TestClient, gemini: tuple[Mock, Mock], monkeypatch: pytest.MonkeyPatch,
+    language: str, questions: tuple[str, str], operation: str, reason: str, outcome: str,
+    messages: tuple[str, str],
+) -> None:
+    index = 0 if language == "tr" else 1
+    gemini[1].return_value.text = json.dumps({"operation": operation, "reason": reason, "language": language})
+    engine = Mock(side_effect=AssertionError("The database must not be used"))
+    monkeypatch.setattr(database, "get_engine", engine)
+    response = authenticated_client.post("/ai/ask", json={"question": questions[index], "language": language})
+    if operation == "clarify":
+        assert response.status_code == 200
+        assert response.json()["analysis"]["outcome"] == outcome
+        assert not response.json()["analysis"]["rows"]
+        assert messages[index] in response.json()["answer"]
+    else:
+        assert response.status_code == 422
+        assert response.headers["X-Analysis-Outcome"] == outcome
+        assert messages[index] in response.json()["detail"]
+    engine.assert_not_called()
+    gemini[1].assert_called_once()
+
+
+@pytest.mark.parametrize(
+    ("language", "question", "answer"),
+    [
+        ("tr", "2030 yılındaki satışlarımız ne kadar?", "Eşleşen satış kaydı bulunamadı."),
+        ("en", "What were our sales in 2030?", "No matching sales records were found."),
+    ],
+)
+def test_unmatched_calendar_year_is_neither_zero_nor_forecast(
+    dynamic_sales: TestClient, gemini: tuple[Mock, Mock], language: str, question: str, answer: str,
+) -> None:
+    gemini[1].return_value.text = json.dumps({
+        "operation": "aggregate", "metric": "revenue", "year": 2030, "language": language,
+    })
+    response = dynamic_sales.post("/ai/ask", json={"question": question})
+    assert response.status_code == 200
+    assert response.json()["analysis"]["outcome"] == "no_matching_records"
+    assert response.json()["analysis"]["rows"] == []
+    assert response.json()["answer"] == answer
+
+
+def test_combined_date_range_product_count_and_year_grouping(
+    dynamic_sales: TestClient, gemini: tuple[Mock, Mock],
+) -> None:
+    gemini[1].return_value.text = json.dumps({
+        "operation": "aggregate", "metric": "order_count", "group_by": "product",
+        "start_date": "2025-01-05", "end_date": "2025-02-10", "products": ["Mouse", "Shirt"], "sort": "asc",
+        "additional_analyses": [
+            {"operation": "aggregate", "metric": "units_sold", "group_by": "year"},
+            {"operation": "top_n", "metric": "revenue_share", "top_n": 1, "group_by": "month"},
+        ],
+        "language": "en",
+    })
+    response = dynamic_sales.post("/ai/ask", json={"question": "Analyze my sales in three ways"})
+    assert response.status_code == 200, response.text
+    payload = response.json()
+    assert payload["analysis"]["rows"] == [
+        {"product_name": "Shirt", "order_count": "1"}, {"product_name": "Mouse", "order_count": "2"},
+    ]
+    years, month_share = payload["additional_analyses"]
+    assert years["rows"] == [{"year": "2024", "units_sold": "4"}, {"year": "2025", "units_sold": "14"}]
+    assert month_share["rows"] == [
+        {"month": "2025-03", "revenue": "320.00", "total_revenue": "555.00", "percentage_share": "57.66"},
+    ]
+    gemini[1].assert_called_once()
+
+
+def test_period_comparison_preserves_partial_data(
+    dynamic_sales: TestClient, gemini: tuple[Mock, Mock],
+) -> None:
+    gemini[1].return_value.text = json.dumps({
+        "operation": "period_comparison", "metric": "order_count",
+        "periods": [{"year": 2025, "month": 3}, {"year": 2030, "month": 3}], "language": "en",
+    })
+    response = dynamic_sales.post("/ai/ask", json={"question": "Compare order count for March 2025 and 2030"})
+    assert response.status_code == 200
+    result = response.json()["analysis"]
+    assert result["outcome"] == "missing_data"
+    assert result["rows"] == [{"period": "2025-03", "order_count": "2"}]
+    assert result["comparison"]["difference"] is None
+    assert result["comparison"]["percentage_change"] is None
+    assert "no matching records for Mar 2030" in response.json()["answer"]
+
+
+def test_comparison_uses_unrounded_amounts_and_handles_zero_baseline() -> None:
+    summary = comparison_summary(Decimal("0.005"), Decimal("0.007"), "revenue", include_percent=True)
+    assert summary.difference == "0.00"
+    assert summary.percentage_change == "40.00"
+    summary = comparison_summary(Decimal(0), Decimal("12.35"), "revenue", include_percent=True)
+    assert summary.difference == "12.35"
+    assert summary.zero_baseline
+    assert summary.percentage_change is None
+
+
+@pytest.mark.parametrize(
+    "spec",
+    [
+        {"operation": "aggregate", "metric": "revenue", "month": 13},
+        {"operation": "aggregate", "metric": "revenue", "start_date": "2025-02-30", "end_date": "2025-03-01"},
+        {"operation": "aggregate", "metric": "revenue", "start_date": "2025-02-01", "end_date": "2025-01-01"},
+        {"operation": "aggregate", "metric": "revenue", "start_date": "2010-01-01", "end_date": "2025-01-01"},
+        {"operation": "aggregate", "metric": "revenue", "start_date": "2025-01-01"},
+        {"operation": "aggregate", "metric": "revenue", "products": ["A"] * 9},
+        {"operation": "aggregate", "metric": "revenue", "sort": "DROP"},
+        {"operation": "aggregate", "metric": "profit"},
+        {"operation": "aggregate", "metric": "revenue", "group_by": "unit_price"},
+        {"operation": "period_comparison", "metric": "revenue", "periods": [{"month": 1}, {"month": 1}]},
+        {"operation": "group_comparison", "metric": "revenue", "group_by": "region", "regions": ["Ege", "Aegean"]},
+    ],
+)
+def test_invalid_dynamic_plans_never_query_database(
+    authenticated_client: TestClient, gemini: tuple[Mock, Mock], monkeypatch: pytest.MonkeyPatch,
+    spec: dict[str, object],
+) -> None:
+    gemini[1].return_value.text = json.dumps({**spec, "language": "en"})
+    engine = Mock(side_effect=AssertionError("The database must not be used"))
+    monkeypatch.setattr(database, "get_engine", engine)
+    response = authenticated_client.post("/ai/ask", json={"question": "Analyze sales"})
+    assert response.status_code == 502
+    assert response.headers["X-Analysis-Outcome"] == "temporary_service_error"
+    engine.assert_not_called()
+
+
+def test_dynamic_filter_and_date_bounds_are_parameters() -> None:
+    label = "Mouse's special edition"
+    plan = ai_analyst.AnalysisPlan.model_validate_json(json.dumps({
+        "operation": "aggregate", "metric": "order_count", "language": "en", "products": [label],
+        "start_date": "2025-01-05", "end_date": "2025-02-10",
+    }))
+    compiled = ai_analyst._sales_query(plan).compile(dialect=postgresql.dialect())
+    assert str(compiled).startswith("SELECT")
+    assert label not in str(compiled)
+    assert "2025-01-05" not in str(compiled)
+    assert [label] in compiled.params.values()
+
+
+def test_bad_requested_size_has_an_invalid_request_outcome(
+    authenticated_client: TestClient, gemini: tuple[Mock, Mock],
+) -> None:
+    gemini[1].return_value.text = '{"operation":"unsupported","reason":"invalid_parameters","language":"en"}'
+    response = authenticated_client.post(
+        "/ai/ask", json={"question": "Show the top 300 categories", "language": "tr"},
+    )
+    assert response.status_code == 422
+    assert response.headers["X-Analysis-Outcome"] == "invalid_request"
+    assert "geçersiz" in response.json()["detail"]
+
+
+@pytest.mark.parametrize(
+    "question",
+    ["What was revenue in March 2025?", "What was revenue from 2025-03-01 to 2025-03-31?"],
+)
+def test_omitted_date_scope_does_not_run_unfiltered_query(
+    authenticated_client: TestClient, gemini: tuple[Mock, Mock], monkeypatch: pytest.MonkeyPatch,
+    question: str,
+) -> None:
+    gemini[1].return_value.text = '{"operation":"aggregate","metric":"revenue","language":"en"}'
+    engine = Mock(side_effect=AssertionError("An unfiltered query must not run"))
+    monkeypatch.setattr(database, "get_engine", engine)
+    response = authenticated_client.post("/ai/ask", json={"question": question})
+    assert response.status_code == 502
+    assert response.headers["X-Analysis-Outcome"] == "temporary_service_error"
+    engine.assert_not_called()
+
+
+def test_provider_schema_explicitly_requires_nullable_scope_fields() -> None:
+    schema = ai_analyst._provider_schema()
+    assert schema["additionalProperties"] is False
+    assert schema["propertyOrdering"][:2] == ["operation", "language"]
+    for node in (schema, schema["$defs"]["AnalysisSpec"], schema["$defs"]["ComparisonPeriod"]):
+        assert {"year", "month", "start_date", "end_date"} <= set(node["required"])
+        assert {"type": "null"} in node["properties"]["year"]["anyOf"]
+
+
+def test_bottom_ranked_share_label_matches_sort_order(
+    dynamic_sales: TestClient, gemini: tuple[Mock, Mock],
+) -> None:
+    gemini[1].return_value.text = json.dumps({
+        "operation": "percentage_share", "group_by": "category", "top_n": 1,
+        "sort": "asc", "language": "en",
+    })
+    response = dynamic_sales.post("/ai/ask", json={"question": "What share does the lowest category make up?"})
+    assert response.status_code == 200
+    assert response.json()["analysis"]["rows"][0]["percentage_share"] == "6.31"
+    assert "Bottom 1" in response.json()["answer"]

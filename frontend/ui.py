@@ -10,7 +10,7 @@ import streamlit as st
 
 from localization import (
     DEFAULT_LANGUAGE, Language, format_currency, format_month, format_number,
-    format_percent, localize_label, translate,
+    format_percent, format_period, localize_label, translate,
 )
 
 BLUE = "#2457DC"
@@ -70,13 +70,16 @@ def localized_table(
             frame[column] = [localize_label(column, value, language) for value in frame[column]]
     if "month" in columns:
         formats["month"] = lambda value: format_month(value, language)
-    for column in ("revenue", "total_revenue", "unit_price", "percentage_share", "units_sold", "quantity"):
+    if "period" in columns:
+        formats["period"] = lambda value: format_period(value, language)
+    currencies = ("revenue", "total_revenue", "unit_price", "average_order_value")
+    for column in (*currencies, "percentage_share", "units_sold", "quantity", "order_count"):
         if column in columns:
             frame[column] = frame[column].map(lambda value: Decimal(str(value)))
-    for column in ("revenue", "total_revenue", "unit_price"):
+    for column in currencies:
         if column in columns:
             formats[column] = lambda value: format_currency(value, language)
-    for column in ("row_number", "units_sold", "quantity"):
+    for column in ("row_number", "units_sold", "quantity", "order_count"):
         if column in columns:
             formats[column] = lambda value: format_number(value, language)
     if "percentage_share" in columns:

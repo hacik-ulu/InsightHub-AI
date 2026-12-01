@@ -136,6 +136,50 @@ _TURKISH = {
     "This question is not supported. Ask about revenue, best-selling products, or sales trends.":
         "Bu soru desteklenmiyor. Ciro, en çok satan ürünler veya satış eğilimleri hakkında soru sorabilirsiniz.",
     "Sales data is temporarily unavailable.": "Satış verilerine geçici olarak erişilemiyor.",
+    "Should I rank by units sold or total revenue?":
+        "Sıralamayı satış adedine göre mi, toplam ciroya göre mi yapmamı istersiniz?",
+    "Should I find the best product by units sold or total revenue?":
+        "En iyi ürünü satış adedine göre mi, yoksa toplam ciroya göre mi belirlememi istersiniz?",
+    "Which metric should I use: revenue, units sold, order count, or average order value?":
+        "Hangi metriği kullanayım: ciro, satış adedi, sipariş sayısı veya ortalama sipariş tutarı?",
+    "Which month, year, or date range should I analyze?":
+        "Hangi ayı, yılı veya tarih aralığını analiz etmemi istersiniz?",
+    "Which two groups or periods would you like to compare?":
+        "Hangi iki grubu veya dönemi karşılaştırmamı istersiniz?",
+    "I cannot calculate net profit because sales data does not include costs and expenses. I can analyze total revenue.":
+        "Satış verilerinde maliyet ve gider bilgileri bulunmadığından net kârı hesaplayamıyorum. Toplam ciroyu analiz edebilirim.",
+    "Sales forecasting is not supported. I can analyze past sales and monthly changes.":
+        "Satış tahmini şu anda desteklenmiyor. Geçmiş satış performansını ve aylık değişimleri analiz edebilirim.",
+    "The requested limits or dates are invalid. Use a valid date range and request between 1 and 20 ranked results.":
+        "İstenen sınırlar veya tarihler geçersiz. Geçerli bir tarih aralığı ve 1 ile 20 arasında bir sıralama sayısı kullanın.",
+    "Enter a valid sales question of up to 500 characters and choose English or Turkish.":
+        "En fazla 500 karakterlik geçerli bir satış sorusu yazın ve İngilizce veya Türkçe seçin.",
+    "products": "ürün",
+    "months": "ay",
+    "years": "yıl",
+    "Bottom {count} {groups} by {metric}: {labels}.":
+        "{metric} göre en düşük {count} {groups}: {labels}.",
+    "Bottom {count} {groups} by revenue": "Ciroya göre en düşük {count} {groups}",
+    "Order Count": "Sipariş Sayısı",
+    "order count": "Sipariş sayısına",
+    "average order value": "Ortalama sipariş tutarına",
+    "revenue share": "Ciro payına",
+    "Period": "Dönem",
+    "Year": "Yıl",
+    "{month} (all saved years)": "{month} (kayıtlı tüm yıllar)",
+    "{start} to {end}": "{start} ile {end} arası",
+    "Period: {period}.": "Dönem: {period}.",
+    "{metric}: {amount}.": "{metric}: {amount}.",
+    "{label}: {amount}.": "{label}: {amount}.",
+    "Difference (second minus first): {amount}.": "Fark (ikinci eksi birinci): {amount}.",
+    "Change from the first period: {change}.": "İlk döneme göre değişim: {change}.",
+    "There are no matching records for {labels}. A difference cannot be calculated.":
+        "{labels} için eşleşen kayıt yok. Fark hesaplanamıyor.",
+    "Percentage change is undefined because the baseline is zero.":
+        "Başlangıç değeri sıfır olduğundan yüzdelik değişim hesaplanamıyor.",
+    "Revenue share is undefined because total revenue is zero.":
+        "Toplam ciro sıfır olduğundan ciro payı hesaplanamıyor.",
+    "Revenue Share": "Ciro Payı",
 }
 
 COLUMN_LABELS = {
@@ -143,6 +187,8 @@ COLUMN_LABELS = {
     "category": "Category", "region": "Region", "quantity": "Units",
     "unit_price": "Unit price", "units_sold": "Units Sold", "revenue": "Revenue",
     "month": "Month", "total_revenue": "Total Revenue", "percentage_share": "Share (%)",
+    "year": "Year", "period": "Period", "order_count": "Order Count",
+    "average_order_value": "Average Order Value",
 }
 
 PLOTLY_TURKISH = {
@@ -162,12 +208,12 @@ PLOTLY_TURKISH = {
 
 _SALES_LABELS = {
     "category": {
-        "apparel": "Giyim", "electronics": "Elektronik",
-        "home & kitchen": "Ev ve Mutfak", "sports & outdoors": "Spor ve Outdoor",
+        "Apparel": "Giyim", "Electronics": "Elektronik",
+        "Home & Kitchen": "Ev ve Mutfak", "Sports & Outdoors": "Spor ve Outdoor",
     },
     "region": {
-        "marmara": "Marmara", "aegean": "Ege", "central anatolia": "İç Anadolu",
-        "mediterranean": "Akdeniz", "black sea": "Karadeniz",
+        "Marmara": "Marmara", "Aegean": "Ege", "Central Anatolia": "İç Anadolu",
+        "Mediterranean": "Akdeniz", "Black Sea": "Karadeniz",
     },
 }
 _MONTHS = {
@@ -175,6 +221,34 @@ _MONTHS = {
     "tr": "Oca Şub Mar Nis May Haz Tem Ağu Eyl Eki Kas Ara".split(),
 }
 _SWAP_SEPARATORS = str.maketrans(",.", ".,")
+_FULL_MONTHS = {
+    "en": "January February March April May June July August September October November December".split(),
+    "tr": "Ocak Şubat Mart Nisan Mayıs Haziran Temmuz Ağustos Eylül Ekim Kasım Aralık".split(),
+}
+_INTENT_MESSAGES = {
+    "ranking_metric_required": "Should I rank by units sold or total revenue?",
+    "product_ranking_metric_required": "Should I find the best product by units sold or total revenue?",
+    "metric_required": "Which metric should I use: revenue, units sold, order count, or average order value?",
+    "period_required": "Which month, year, or date range should I analyze?",
+    "comparison_targets_required": "Which two groups or periods would you like to compare?",
+    "net_profit": "I cannot calculate net profit because sales data does not include costs and expenses. I can analyze total revenue.",
+    "forecast": "Sales forecasting is not supported. I can analyze past sales and monthly changes.",
+    "invalid_parameters": "The requested limits or dates are invalid. Use a valid date range and request between 1 and 20 ranked results.",
+}
+_DEFAULT_INTENT = "This question is not supported. Ask about revenue, best-selling products, or sales trends."
+_METRIC_LABELS = {
+    "revenue": "Revenue", "units_sold": "Units Sold", "order_count": "Order Count",
+    "average_order_value": "Average Order Value", "revenue_share": "Revenue Share",
+}
+_METRIC_SORT_LABELS = {
+    "revenue": "revenue", "units_sold": "units sold", "order_count": "order count",
+    "average_order_value": "average order value", "revenue_share": "revenue share",
+}
+_GROUP_FIELDS = {
+    "category": ("category", "categories"), "region": ("region", "regions"),
+    "product": ("product_name", "products"), "month": ("month", "months"),
+    "year": ("year", "years"),
+}
 
 
 def translate(message: str, language: Language, **values: str) -> str:
@@ -200,9 +274,24 @@ def localize_api_detail(detail: str, language: Language, fallback: str) -> str:
 
 
 def localize_label(field: str, value: str, language: Language) -> str:
-    if language == "tr":
-        return _SALES_LABELS.get(field, {}).get(value.casefold(), value)
+    canonical = canonical_label(field, value)
+    return _SALES_LABELS.get(field, {}).get(canonical, canonical) if language == "tr" else canonical
+
+
+def canonical_label(field: str, value: str) -> str:
+    """Resolve known English and Turkish names without rewriting arbitrary labels."""
+    normalized = value.casefold()
+    for canonical, translated in _SALES_LABELS.get(field, {}).items():
+        if normalized in (canonical.casefold(), translated.casefold()):
+            return canonical
     return value
+
+
+def lookup_labels(field: str, value: str) -> tuple[str, ...]:
+    """Return bound filter values for the known translations of a supplied name."""
+    canonical = canonical_label(field, value)
+    translated = _SALES_LABELS.get(field, {}).get(canonical, canonical)
+    return tuple(dict.fromkeys((value, canonical, translated)))
 
 
 def distinct_labels(field: str, values: list[str], language: Language) -> list[str]:
@@ -241,39 +330,155 @@ def format_month(value: str, language: Language) -> str:
     return f"{_MONTHS[language][int(month) - 1]} {year}"
 
 
+def format_period(value: str, language: Language) -> str:
+    if value.startswith("month:"):
+        month = _FULL_MONTHS[language][int(value.removeprefix("month:")) - 1]
+        return translate("{month} (all saved years)", language, month=month)
+    if "/" in value:
+        start, end = value.split("/", 1)
+        return translate("{start} to {end}", language, start=start, end=end)
+    return format_month(value, language) if "-" in value else value
+
+
+def intent_message(reason: object, language: Language) -> str:
+    key = _INTENT_MESSAGES.get(reason, _DEFAULT_INTENT) if isinstance(reason, str) else _DEFAULT_INTENT
+    return translate(key, language)
+
+
+def _display_metric(value: str, metric: str, language: Language) -> str:
+    if metric in {"revenue", "average_order_value"}:
+        return format_currency(value, language)
+    if metric == "revenue_share":
+        return format_percent(value, language)
+    return format_number(value, language)
+
+
+def _display_group(field: str, value: str, language: Language) -> str:
+    if field in {"month", "period"}:
+        return format_period(value, language)
+    return localize_label(field, value, language)
+
+
+def _with_period(answer: str, plan: Mapping[str, object], language: Language) -> str:
+    month = plan.get("month")
+    year = plan.get("year")
+    if plan.get("start_date") is not None:
+        period = f"{plan['start_date']}/{plan['end_date']}"
+    elif isinstance(month, int):
+        period = f"{year:04d}-{month:02d}" if isinstance(year, int) else f"month:{month}"
+    else:
+        return answer
+    return f"{answer} {translate('Period: {period}.', language, period=format_period(period, language))}"
+
+
+def _comparison_answer(
+    rows: Sequence[Mapping[str, str]], field: str, metric: str,
+    comparison: Mapping[str, object], language: Language,
+) -> str:
+    statements = [
+        translate("{label}: {amount}.", language,
+                  label=_display_group(field, row[field], language),
+                  amount=_display_metric(row[metric], metric, language))
+        for row in rows
+    ]
+    missing = comparison.get("missing")
+    difference = comparison.get("difference")
+    change = comparison.get("percentage_change")
+    if isinstance(missing, list) and missing:
+        names = ", ".join(_display_group(field, label, language) for label in missing)
+        statements.append(translate(
+            "There are no matching records for {labels}. A difference cannot be calculated.", language, labels=names,
+        ))
+    if isinstance(difference, str):
+        statements.append(translate(
+            "Difference (second minus first): {amount}.", language,
+            amount=_display_metric(difference, metric, language),
+        ))
+    if isinstance(change, str):
+        statements.append(translate("Change from the first period: {change}.", language,
+                                    change=format_percent(change, language)))
+    if comparison.get("zero_baseline"):
+        statements.append(translate("Percentage change is undefined because the baseline is zero.", language))
+    return " ".join(statements)
+
+
 def format_analysis_answer(
     plan: Mapping[str, object], rows: Sequence[Mapping[str, str]], language: Language,
+    *, outcome: str | None = None, comparison: Mapping[str, object] | None = None,
 ) -> str:
     """Describe a computed analysis in the requested display language."""
+    operation = plan["operation"]
+    if operation == "clarify":
+        return intent_message(plan.get("reason"), language)
     if not rows:
+        if outcome == "missing_data" and comparison is None:
+            return translate("Revenue share is undefined because total revenue is zero.", language)
         return translate("No matching sales records were found.", language)
     first = rows[0]
-    operation = plan["operation"]
-    if operation == "total_revenue":
-        return translate("Total revenue was {amount}.", language,
-                         amount=format_currency(first["revenue"], language))
+    group_key = str(plan.get("group_by", "category"))
+    field, group_name = _GROUP_FIELDS.get(group_key, _GROUP_FIELDS["category"])
+    groups = translate(group_name, language)
+    metric = str(plan.get("metric") or "revenue")
+    if comparison is not None:
+        return _comparison_answer(
+            rows, field if operation == "group_comparison" else "period", metric, comparison, language,
+        )
+    if operation == "total_revenue" or (operation == "aggregate" and not plan.get("group_by")):
+        amount = _display_metric(first[metric], metric, language)
+        answer = (
+            translate("Total revenue was {amount}.", language, amount=amount) if metric == "revenue" else
+            translate("{metric}: {amount}.", language, metric=translate(_METRIC_LABELS[metric], language), amount=amount)
+        )
+        return _with_period(answer, plan, language)
     if operation == "top_product":
         return translate(
             "{product} was the best-selling product, with {units} units sold.", language,
             product=first["product_name"], units=format_number(first["units_sold"], language),
         )
-    field = "region" if plan.get("group_by") == "region" else "category"
-    groups = translate("regions" if field == "region" else "categories", language)
     if operation == "top_n":
-        metric = "units sold" if plan.get("metric") == "units_sold" else "revenue"
-        return translate(
-            "Top {count} {groups} by {metric}: {labels}.", language,
-            count=format_number(len(rows), language), groups=groups, metric=translate(metric, language),
-            labels=", ".join(localize_label(field, row[field], language) for row in rows),
+        labels = [_display_group(field, row[field], language) for row in rows]
+        template = (
+            "Bottom {count} {groups} by {metric}: {labels}." if plan.get("sort") == "asc" else
+            "Top {count} {groups} by {metric}: {labels}."
         )
+        ranking = translate(template, language, count=format_number(len(rows), language), groups=groups,
+                            metric=translate(_METRIC_SORT_LABELS[metric], language), labels=", ".join(labels))
+        key = "percentage_share" if metric == "revenue_share" else metric
+        lead = translate(
+            "{label}: {amount}.", language, label=labels[0], amount=_display_metric(first[key], metric, language),
+        )
+        return _with_period(f"{ranking} {lead}", plan, language)
     if operation == "percentage_share":
         region = plan.get("region")
+        ranked = (
+            "Bottom {count} {groups} by revenue" if plan.get("sort") == "asc" else
+            "Top {count} {groups} by revenue"
+        )
         subject = (
             localize_label("region", region, language) if isinstance(region, str) else
-            translate("Top {count} {groups} by revenue", language, count=str(plan["top_n"]), groups=groups)
+            translate(ranked, language, count=str(plan["top_n"]), groups=groups)
         )
-        return translate(
+        answer = translate(
             "{subject} accounted for {share} of total revenue.", language, subject=subject,
             share=format_percent(first["percentage_share"], language),
         )
+        return _with_period(answer, plan, language)
+    if operation == "aggregate":
+        key = "percentage_share" if metric == "revenue_share" else metric
+        answer = translate(
+            "{label}: {amount}.", language, label=_display_group(field, first[field], language),
+            amount=_display_metric(first[key], metric, language),
+        )
+        details = translate("The revenue breakdown is in the table below.", language) if metric == "revenue" else ""
+        return _with_period(" ".join(filter(None, (answer, details))), plan, language)
+    field = {
+        "revenue_by_category": "category", "revenue_by_region": "region",
+        "monthly_revenue": "month",
+    }.get(str(operation))
+    if field is not None:
+        representative = rows[-1] if field == "month" else first
+        label = _display_group(field, representative[field], language)
+        amount = format_currency(representative["revenue"], language)
+        lead = translate("{label}: {amount}.", language, label=label, amount=amount)
+        return f"{lead} {translate('The revenue breakdown is in the table below.', language)}"
     return translate("The revenue breakdown is in the table below.", language)

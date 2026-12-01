@@ -102,13 +102,20 @@ In Streamlit, upload a synthetic CSV through **Data Quality** and click
 **Analyze Data** to save the valid sales. Open **AI Data Analyst** and ask
 `2025 yılında toplam satış geliri neydi?` or `Compare revenue by region.`
 The analyst uses all matching saved orders, including previous uploads.
-It supports total revenue, the best-selling product by units, revenue by
-category or region, monthly revenue, and the top 1 to 20 categories or regions
-by revenue or units sold. It also calculates the revenue share of a named region
-or the combined share of the top groups by revenue. Optional filters are a
-calendar year and named categories or regions. The share uses the total revenue
-within that scope as its denominator and rounds the final percentage to two
-decimal places.
+Revenue, units sold, distinct order count, and average order value can be
+aggregated overall or by category, product, region, month, or year. Grouped
+results can be sorted in either direction or ranked with a limit from 1 to 20.
+Revenue share can be calculated per group, for a named region, or for the
+combined top or bottom groups. Its denominator is the total revenue within
+the filtered scope.
+
+Filters support up to eight names each for categories, products, and regions.
+Dates can be scoped by year, month, or an inclusive range of up to 3,660 days.
+A calendar month without a year covers that month across all saved years.
+Two named groups can be compared in the requested order. Two calendar periods
+or date ranges can be compared using the first period as the baseline. The
+backend calculates differences and percentage changes from unrounded aggregates.
+An absent target stays absent, and a zero baseline does not produce a percentage.
 
 Server-side clients can call `POST /ai/ask` with `X-App-Key` and a JSON body:
 
@@ -121,8 +128,12 @@ rows, and status in `analysis`. A question can request up to three analyses.
 The optional `language` field accepts `en` or `tr`. When omitted, the analyst
 uses the language detected from the question.
 When present, `additional_analyses` contains the second and third results in
-request order. A valid analysis with no matching records returns `no_data`.
-Questions are limited to 500 characters and grouped results to 50 rows.
+request order. Analysis results retain their `ok` or `no_data` status and
+also report an `outcome`. Comparisons include a `comparison` summary.
+Ambiguous questions return a clarification with no query rows. Unsupported,
+unavailable-metric, invalid-plan and service errors keep the HTTP error
+contract and use the `X-Analysis-Outcome` header for analyst errors. Questions
+are limited to 500 characters and grouped results to 50 rows.
 
 `POST /ai/ask` accepts up to **5 requests per IP in a rolling 60-second
 window**. The API rejects excess requests before contacting Gemini with HTTP
