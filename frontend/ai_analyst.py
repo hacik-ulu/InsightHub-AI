@@ -4,7 +4,7 @@ import streamlit as st
 
 from frontend.api_client import AnalystReply, AnalystRequestError, ask_sales_question
 from frontend.ui import current_language, localized_table, page_heading
-from localization import COLUMN_LABELS, Language, format_analysis_answer, translate
+from localization import ANALYSIS_SEPARATOR, COLUMN_LABELS, Language, format_analysis_answer, translate
 
 EXAMPLES = (
     "What was total revenue in 2025?",
@@ -32,7 +32,7 @@ def _display_answer(reply: AnalystReply, language: Language, original_language: 
         answers.append(format_analysis_answer(
             plan, item["rows"], language, outcome=item.get("outcome"), comparison=comparison,
         ))
-    return "\n".join(answers)
+    return ANALYSIS_SEPARATOR.join(answers)
 
 
 def render_ai_analyst() -> None:

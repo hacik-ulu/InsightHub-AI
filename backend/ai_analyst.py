@@ -12,7 +12,9 @@ from google.genai import errors, types
 from pydantic import BaseModel, Field, StringConstraints, ValidationError
 from sqlalchemy.exc import SQLAlchemyError
 
-from localization import DEFAULT_LANGUAGE, Language, format_analysis_answer, intent_message, translate
+from localization import (
+    ANALYSIS_SEPARATOR, DEFAULT_LANGUAGE, Language, format_analysis_answer, intent_message, translate,
+)
 
 from . import database
 from .ai_rate_limit import enforce_ai_rate_limit
@@ -337,7 +339,7 @@ def ask_sales_question(request: AnalystQuestion) -> AnalystReply:
 
     return AnalystReply(
         question=request.question,
-        answer="\n".join(
+        answer=ANALYSIS_SEPARATOR.join(
             format_analysis_answer(
                 item.plan.model_dump(), item.rows, language, outcome=item.outcome,
                 comparison=item.comparison.model_dump() if item.comparison is not None else None,

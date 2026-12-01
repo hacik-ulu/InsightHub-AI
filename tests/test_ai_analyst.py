@@ -73,7 +73,7 @@ def test_analyst_returns_real_aggregate_rows(
     assert result["analysis"]["rows"] == expected
     assert result["analysis"]["currency"] == "TRY"
     if plan["operation"] == "total_revenue":
-        assert result["answer"] == "Toplam ciro 90,50 ₺."
+        assert result["answer"] == "Toplam ciro 90,50 ₺. Kapsam: 2025."
     assert call.call_args.kwargs["contents"] == question.strip()
     assert call.call_args.kwargs["config"].response_json_schema["additionalProperties"] is False
     assert factory.call_args.kwargs["http_options"].timeout == 10_000
@@ -348,7 +348,7 @@ def test_multiple_analyses_keep_the_original_response_fields(
     })
     assert response.status_code == 200
     payload = response.json()
-    assert "A, B, C" in payload["answer"]
+    assert payload["answer"].split("\n\n")[0].startswith("A led the ranking")
     assert "27.78%" in payload["answer"]
     assert "₺360.00" in payload["answer"]
     assert payload["analysis"]["plan"]["operation"] == "top_n"
@@ -494,7 +494,7 @@ def dynamic_sales(authenticated_client: TestClient) -> TestClient:
             {"operation": "group_comparison", "metric": "revenue", "group_by": "region",
              "regions": ["Marmara", "Ege"]},
             [{"region": "Marmara", "revenue": "335.00"}, {"region": "Aegean", "revenue": "100.00"}],
-            ("Ege: 100,00 ₺. Fark: 235,00 ₺.", "Aegean: ₺100.00. Difference: ₺235.00."),
+            ("235,00 ₺ daha fazla ciro", "Marmara earned ₺235.00 more in revenue than Aegean."),
         ),
         (
             ("Ortalama sipariş tutarı nedir?", "What is the average order value?"),
@@ -513,7 +513,7 @@ def dynamic_sales(authenticated_client: TestClient) -> TestClient:
             {"operation": "top_n", "metric": "revenue", "group_by": "category", "top_n": 3, "sort": "asc"},
             [{"category": "Apparel", "revenue": "35.00"}, {"category": "Home & Kitchen", "revenue": "70.00"},
              {"category": "Sports & Outdoors", "revenue": "200.00"}],
-            ("Giyim: 35,00 ₺", "Apparel: ₺35.00"),
+            ("Giyim için 35,00 ₺", "Apparel ranked lowest for total revenue at ₺35.00."),
         ),
         (
             ("Ocaktan şubata ciro yüzde kaç değişti?", "What was the percentage change from January to February?"),
@@ -634,7 +634,7 @@ def test_period_comparison_preserves_partial_data(
     assert result["rows"] == [{"period": "2025-03", "order_count": "2"}]
     assert result["comparison"]["difference"] is None
     assert result["comparison"]["percentage_change"] is None
-    assert "no matching records for Mar 2030" in response.json()["answer"]
+    assert "no sales records for Mar 2030" in response.json()["answer"]
 
 
 def test_comparison_uses_unrounded_amounts_and_handles_zero_baseline() -> None:
@@ -743,8 +743,8 @@ def test_bottom_ranked_share_label_matches_sort_order(
 @pytest.mark.parametrize(
     ("question", "language", "amount", "higher"),
     [
-        ("Marmara ile Ege'nin cirolarını kıyasla.", "tr", "Fark: 235,00 ₺.", "Marmara, Ege"),
-        ("Compare sales revenue in Marmara versus Aegean.", "en", "Difference: ₺235.00.", "Marmara is higher"),
+        ("Marmara ile Ege'nin cirolarını kıyasla.", "tr", "235,00 ₺ daha fazla ciro", "Marmara, Ege"),
+        ("Compare sales revenue in Marmara versus Aegean.", "en", "₺235.00 more in revenue", "Marmara earned"),
     ],
 )
 def test_comparison_reuses_targets_from_a_legacy_breakdown_plan(
@@ -767,9 +767,10 @@ def test_comparison_reuses_targets_from_a_legacy_breakdown_plan(
 @pytest.mark.parametrize(
     ("month_order", "language", "question", "change", "phrase"),
     [
-        ((1, 2), "tr", "Ciro ocaktan şubata yüzde kaç arttı?", "87.50", "Ciro %87,50 arttı."),
+        ((1, 2), "tr", "Ciro ocaktan şubata yüzde kaç arttı?", "87.50",
+         "Şubat ayında toplam ciro, Ocak ayına göre %87,50 arttı."),
         ((2, 1), "en", "What was the percentage change from February to January?", "-46.67",
-         "Revenue decreased by 46.67% from February"),
+         "Total revenue fell by 46.67% in January compared with February."),
     ],
 )
 def test_percentage_question_leads_with_direction_even_from_a_period_comparison_plan(
@@ -786,7 +787,7 @@ def test_percentage_question_leads_with_direction_even_from_a_period_comparison_
     result = payload["analysis"]
     assert result["plan"]["operation"] == "percentage_change"
     assert result["comparison"]["percentage_change"] == change
-    assert 0 <= payload["answer"].index(phrase) < payload["answer"].index("₺")
+    assert payload["answer"] == phrase
     gemini[1].assert_called_once()
 
 
@@ -853,8 +854,8 @@ def test_year_month_region_and_category_restrict_the_same_sales_scope(
 @pytest.mark.parametrize(
     ("language", "question", "answer"),
     [
-        ("tr", "Toplam kaç siparişimiz var?", "Sipariş Sayısı: 9."),
-        ("en", "How many distinct orders were placed?", "Order Count: 9."),
+        ("tr", "Toplam kaç siparişimiz var?", "Toplam 9 sipariş verildi."),
+        ("en", "How many distinct orders were placed?", "There were 9 orders."),
     ],
 )
 def test_order_count_is_not_formatted_as_money(
@@ -880,5 +881,5 @@ def test_order_count_comparison_difference_is_not_money(
     assert response.status_code == 200
     payload = response.json()
     assert payload["analysis"]["comparison"]["difference"] == "2"
-    assert "Difference: 2." in payload["answer"]
+    assert payload["answer"] == "Marmara had 2 more orders than Aegean."
     assert "₺" not in payload["answer"]

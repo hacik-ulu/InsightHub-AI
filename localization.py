@@ -83,19 +83,17 @@ _TURKISH = {
     "Only 50 groups are shown. Add a filter to narrow the result.":
         "İlk 50 grup gösteriliyor. Sonuçları daraltmak için bir filtre ekleyin.",
     "No matching sales records were found.": "Eşleşen satış kaydı bulunamadı.",
+    "Scope: {scope}.": "Kapsam: {scope}.",
+    "There is not enough information to compare these results.": "Bu sonuçları karşılaştırmak için yeterli bilgi yok.",
     "Total revenue was {amount}.": "Toplam ciro {amount}.",
     "{product} was the best-selling product, with {units} units sold.":
         "En çok satan ürün {product}. Satış adedi {units}.",
-    "Top {count} {groups} by {metric}: {labels}.":
-        "{metric} göre ilk {count} {groups}: {labels}.",
     "Top {count} {groups} by revenue": "Ciroya göre ilk {count} {groups}",
     "{subject} accounted for {share} of total revenue.":
         "{subject} için toplam cirodaki pay {share}.",
     "The revenue breakdown is in the table below.": "Ciro dökümü aşağıdaki tabloda.",
     "categories": "kategori",
     "regions": "bölge",
-    "revenue": "Ciroya",
-    "units sold": "Satış adedine",
     "Required column is missing.": "Zorunlu sütun eksik.",
     "Value is missing or blank.": "Değer eksik veya boş.",
     "Expected a valid date in YYYY-MM-DD format.": "YYYY-MM-DD biçiminde geçerli bir tarih girin.",
@@ -158,34 +156,13 @@ _TURKISH = {
     "products": "ürün",
     "months": "ay",
     "years": "yıl",
-    "Bottom {count} {groups} by {metric}: {labels}.":
-        "{metric} göre en düşük {count} {groups}: {labels}.",
     "Bottom {count} {groups} by revenue": "Ciroya göre en düşük {count} {groups}",
     "Order Count": "Sipariş Sayısı",
-    "order count": "Sipariş sayısına",
-    "average order value": "Ortalama sipariş tutarına",
-    "revenue share": "Ciro payına",
     "Period": "Dönem",
     "Year": "Yıl",
     "{month} (all saved years)": "{month} (kayıtlı tüm yıllar)",
     "{start} to {end}": "{start} ile {end} arası",
-    "Period: {period}.": "Dönem: {period}.",
-    "{metric}: {amount}.": "{metric}: {amount}.",
-    "{label}: {amount}.": "{label}: {amount}.",
-    "Difference: {amount}.": "Fark: {amount}.",
-    "{higher} is higher than {lower} for {metric}.": "{metric} açısından {higher}, {lower} değerinden daha yüksek.",
-    "{first} and {second} have the same value for {metric}.": "{metric} açısından {first} ve {second} eşit.",
-    "{metric} increased by {change} from {first} to {second}.":
-        "Başlangıç dönemi {first}, bitiş dönemi {second}. {metric} {change} arttı.",
-    "{metric} decreased by {change} from {first} to {second}.":
-        "Başlangıç dönemi {first}, bitiş dönemi {second}. {metric} {change} azaldı.",
-    "{metric} did not change ({change}) from {first} to {second}.":
-        "Başlangıç dönemi {first}, bitiş dönemi {second}. {metric} değişmedi ({change}).",
     "less than {amount}": "{amount} altında",
-    "There are no matching records for {labels}. A difference cannot be calculated.":
-        "{labels} için eşleşen kayıt yok. Fark hesaplanamıyor.",
-    "Percentage change is undefined because the baseline is zero.":
-        "Başlangıç değeri sıfır olduğundan yüzdelik değişim hesaplanamıyor.",
     "Revenue share is undefined because total revenue is zero.":
         "Toplam ciro sıfır olduğundan ciro payı hesaplanamıyor.",
     "Revenue Share": "Ciro Payı",
@@ -249,19 +226,67 @@ _LEGACY_DETAILS = {
     "Satış verilerinde maliyet ve gider bilgileri bulunmadığından net kârı hesaplayamıyorum. Toplam ciroyu analiz edebilirim.":
         _INTENT_MESSAGES["net_profit"],
 }
-_METRIC_LABELS = {
-    "revenue": "Revenue", "units_sold": "Units Sold", "order_count": "Order Count",
-    "average_order_value": "Average Order Value", "revenue_share": "Revenue Share",
+ANALYSIS_SEPARATOR = "\n\n"
+_SUMMARY_METRIC = {
+    "revenue": ("total revenue", "toplam ciro"),
+    "units_sold": ("units sold", "satış adedi"),
+    "order_count": ("order count", "sipariş sayısı"),
+    "average_order_value": ("average order value", "ortalama sipariş tutarı"),
+    "revenue_share": ("revenue share", "ciro payı"),
 }
-_METRIC_SORT_LABELS = {
-    "revenue": "revenue", "units_sold": "units sold", "order_count": "order count",
-    "average_order_value": "average order value", "revenue_share": "revenue share",
+_SUMMARY_COPY = {
+    "en": {
+        "ahead": "{higher} had a higher {metric} than {lower} by {amount}.",
+        "orders_ahead": "{higher} had {amount} more orders than {lower}.",
+        "units_ahead": "{higher} sold {amount} more units than {lower}.",
+        "revenue_ahead": "{higher} earned {amount} more in revenue than {lower}.",
+        "tie": "{first} and {second} had the same {metric}.",
+        "increase": "{metric_start} rose by {amount} in {second} compared with {first}.",
+        "decrease": "{metric_start} fell by {amount} in {second} compared with {first}.",
+        "unchanged": "{metric_start} was unchanged in {second} compared with {first}.",
+        "missing": "There are no sales records for {names} to complete the comparison.",
+        "zero": "The percentage change cannot be calculated because {first} started at zero.",
+        "top": "{label} led the ranking for {metric} at {amount}.",
+        "bottom": "{label} ranked lowest for {metric} at {amount}.",
+        "breakdown": "{label} recorded {amount} in {metric}.",
+        "units_sold": "{amount} units were sold.",
+        "order_count": "There were {amount} orders.",
+        "average_order_value": "The average order value was {amount}.",
+    },
+    "tr": {
+        "ahead": "{metric_start}, {higher} için {lower} ile karşılaştırıldığında {amount} daha yüksekti.",
+        "orders_ahead": "{higher}, {lower} ile karşılaştırıldığında {amount} daha fazla sipariş aldı.",
+        "units_ahead": "{higher}, {lower} ile karşılaştırıldığında {amount} adet daha fazla ürün sattı.",
+        "revenue_ahead": "{higher}, {lower} ile karşılaştırıldığında {amount} daha fazla ciro elde etti.",
+        "tie": "{first} ve {second} için {metric} aynıydı.",
+        "increase": "{second} döneminde {metric}, {first} dönemine göre {amount} arttı.",
+        "decrease": "{second} döneminde {metric}, {first} dönemine göre {amount} azaldı.",
+        "unchanged": "{second} döneminde {metric}, {first} dönemine göre değişmedi.",
+        "increase_month": "{second} ayında {metric}, {first} ayına göre {amount} arttı.",
+        "decrease_month": "{second} ayında {metric}, {first} ayına göre {amount} azaldı.",
+        "unchanged_month": "{second} ayında {metric}, {first} ayına göre değişmedi.",
+        "missing": "{names} için satış kaydı bulunmadığından karşılaştırma tamamlanamadı.",
+        "zero": "{first} dönemi sıfırdan başladığı için yüzdelik değişim hesaplanamıyor.",
+        "top": "{metric_start} sıralamasında {label}, {amount} ile ilk sırada yer aldı.",
+        "bottom": "{metric_start} sıralamasında en düşük değer {label} için {amount} oldu.",
+        "breakdown": "{label} için {metric} {amount} oldu.",
+        "units_sold": "Toplam {amount} adet ürün satıldı.",
+        "order_count": "Toplam {amount} sipariş verildi.",
+        "average_order_value": "Ortalama sipariş tutarı {amount} oldu.",
+    },
 }
+
+
 _GROUP_FIELDS = {
     "category": ("category", "categories"), "region": ("region", "regions"),
     "product": ("product_name", "products"), "month": ("month", "months"),
     "year": ("year", "years"),
 }
+
+
+def _summary(key: str, language: Language, metric: str, **values: str) -> str:
+    name = _SUMMARY_METRIC[metric][1 if language == "tr" else 0]
+    return _SUMMARY_COPY[language][key].format(metric=name, metric_start=name.capitalize(), **values)
 
 
 def translate(message: str, language: Language, **values: str) -> str:
@@ -373,75 +398,72 @@ def _display_group(field: str, value: str, language: Language) -> str:
     return localize_label(field, value, language)
 
 
-def _with_period(answer: str, plan: Mapping[str, object], language: Language) -> str:
+def _with_scope(answer: str, plan: Mapping[str, object], language: Language) -> str:
     month = plan.get("month")
     year = plan.get("year")
+    scope = []
+    for key, field in (("categories", "category"), ("products", "product_name"), ("regions", "region")):
+        values = plan.get(key)
+        if isinstance(values, list):
+            scope.append(", ".join(localize_label(field, value, language) for value in values))
     if plan.get("start_date") is not None:
-        period = f"{plan['start_date']}/{plan['end_date']}"
+        scope.append(format_period(f"{plan['start_date']}/{plan['end_date']}", language))
     elif isinstance(month, int):
         period = f"{year:04d}-{month:02d}" if isinstance(year, int) else f"month:{month}"
-    else:
+        scope.append(format_period(period, language))
+    elif isinstance(year, int):
+        scope.append(str(year))
+    if not scope:
         return answer
-    return f"{answer} {translate('Period: {period}.', language, period=format_period(period, language))}"
+    return f"{answer} {translate('Scope: {scope}.', language, scope=' · '.join(scope))}"
 
 
 def _comparison_answer(
     rows: Sequence[Mapping[str, str]], field: str, metric: str,
-    comparison: Mapping[str, object], language: Language, *, lead_with_change: bool,
+    comparison: Mapping[str, object], language: Language, *, percentage_requested: bool,
 ) -> str:
-    labels = [_display_group(field, row[field], language) for row in rows]
-    statements = [
-        translate("{label}: {amount}.", language,
-                  label=label,
-                  amount=_display_metric(row[metric], metric, language))
-        for label, row in zip(labels, rows, strict=True)
-    ]
     missing = comparison.get("missing")
-    difference = comparison.get("difference")
-    change = comparison.get("percentage_change")
     if isinstance(missing, list) and missing:
         names = ", ".join(_display_group(field, label, language) for label in missing)
-        statements.append(translate(
-            "There are no matching records for {labels}. A difference cannot be calculated.", language, labels=names,
-        ))
-    if len(labels) == 2 and isinstance(difference, str):
-        signed_difference = Decimal(difference)
-        direction = comparison.get("direction")
-        if direction not in ("increase", "decrease", "unchanged"):
-            signed_value = Decimal(change) if isinstance(change, str) and not signed_difference else signed_difference
-            direction = "increase" if signed_value > 0 else "decrease" if signed_value < 0 else "unchanged"
-        metric_label = translate(_METRIC_LABELS[metric], language)
-        amount = _display_metric(str(signed_difference.copy_abs()), metric, language)
-        if not signed_difference and direction != "unchanged" and metric in {"revenue", "average_order_value"}:
-            amount = translate("less than {amount}", language, amount=format_currency("0.01", language))
-        statements.append(translate("Difference: {amount}.", language, amount=amount))
+        return _summary("missing", language, metric, names=names)
 
-        if isinstance(change, str):
-            change_amount = Decimal(change).copy_abs()
-            percent = format_percent(change_amount, language)
-            if not change_amount and direction != "unchanged":
-                percent = translate("less than {amount}", language, amount=format_percent("0.01", language))
-            template = {
-                "increase": "{metric} increased by {change} from {first} to {second}.",
-                "decrease": "{metric} decreased by {change} from {first} to {second}.",
-                "unchanged": "{metric} did not change ({change}) from {first} to {second}.",
-            }[direction]
-            summary = translate(template, language, metric=metric_label, change=percent, first=labels[0], second=labels[1])
-            statements.insert(0 if lead_with_change else len(statements), summary)
-        elif direction == "unchanged":
-            statements.append(translate(
-                "{first} and {second} have the same value for {metric}.", language,
-                first=labels[0], second=labels[1], metric=metric_label,
-            ))
-        else:
-            higher, lower = labels if direction == "decrease" else labels[::-1]
-            statements.append(translate(
-                "{higher} is higher than {lower} for {metric}.", language,
-                higher=higher, lower=lower, metric=metric_label,
-            ))
-    if comparison.get("zero_baseline"):
-        statements.append(translate("Percentage change is undefined because the baseline is zero.", language))
-    return " ".join(statements)
+    difference = comparison.get("difference")
+    if len(rows) != 2 or not isinstance(difference, str):
+        return translate("There is not enough information to compare these results.", language)
+
+    raw_labels = [row[field] for row in rows]
+    labels = [_display_group(field, label, language) for label in raw_labels]
+    signed_difference = Decimal(difference)
+    change = comparison.get("percentage_change")
+    direction = comparison.get("direction")
+    if direction not in ("increase", "decrease", "unchanged"):
+        signed_value = Decimal(change) if isinstance(change, str) and not signed_difference else signed_difference
+        direction = "increase" if signed_value > 0 else "decrease" if signed_value < 0 else "unchanged"
+
+    if percentage_requested and comparison.get("zero_baseline"):
+        return _summary("zero", language, metric, first=labels[0])
+    if percentage_requested and isinstance(change, str):
+        amount = Decimal(change).copy_abs()
+        percent = format_percent(amount, language)
+        if not amount and direction != "unchanged":
+            percent = translate("less than {amount}", language, amount=format_percent("0.01", language))
+        key = str(direction)
+        if all(label.startswith("month:") for label in raw_labels):
+            labels = [_FULL_MONTHS[language][int(label.removeprefix("month:")) - 1] for label in raw_labels]
+            if language == "tr":
+                key += "_month"
+        return _summary(key, language, metric, first=labels[0], second=labels[1], amount=percent)
+
+    if direction == "unchanged":
+        return _summary("tie", language, metric, first=labels[0], second=labels[1])
+    amount = _display_metric(str(signed_difference.copy_abs()), metric, language)
+    if not signed_difference and metric in {"revenue", "average_order_value"}:
+        amount = translate("less than {amount}", language, amount=format_currency("0.01", language))
+    higher, lower = labels if direction == "decrease" else labels[::-1]
+    key = "ahead" if field == "period" else {
+        "revenue": "revenue_ahead", "order_count": "orders_ahead", "units_sold": "units_ahead",
+    }.get(metric, "ahead")
+    return _summary(key, language, metric, higher=higher, lower=lower, amount=amount)
 
 
 def format_analysis_answer(
@@ -452,11 +474,10 @@ def format_analysis_answer(
     operation = plan["operation"]
     if operation in {"clarify", "unsupported"}:
         return intent_message(plan.get("reason"), language)
-    if not rows:
+    if not rows and comparison is None:
         if outcome == "missing_data" and comparison is None:
             return translate("Revenue share is undefined because total revenue is zero.", language)
         return translate("No matching sales records were found.", language)
-    first = rows[0]
     group_key = str(plan.get("group_by", "category"))
     field, group_name = _GROUP_FIELDS.get(group_key, _GROUP_FIELDS["category"])
     groups = translate(group_name, language)
@@ -464,33 +485,29 @@ def format_analysis_answer(
     if comparison is not None:
         return _comparison_answer(
             rows, field if operation == "group_comparison" else "period", metric, comparison, language,
-            lead_with_change=operation == "percentage_change",
+            percentage_requested=operation == "percentage_change",
         )
+    first = rows[0]
     if operation == "total_revenue" or (operation == "aggregate" and not plan.get("group_by")):
         amount = _display_metric(first[metric], metric, language)
         answer = (
             translate("Total revenue was {amount}.", language, amount=amount) if metric == "revenue" else
-            translate("{metric}: {amount}.", language, metric=translate(_METRIC_LABELS[metric], language), amount=amount)
+            _summary(metric, language, metric, amount=amount)
         )
-        return _with_period(answer, plan, language)
+        return _with_scope(answer, plan, language)
     if operation == "top_product":
-        return translate(
+        answer = translate(
             "{product} was the best-selling product, with {units} units sold.", language,
             product=first["product_name"], units=format_number(first["units_sold"], language),
         )
+        return _with_scope(answer, plan, language)
     if operation == "top_n":
-        labels = [_display_group(field, row[field], language) for row in rows]
-        template = (
-            "Bottom {count} {groups} by {metric}: {labels}." if plan.get("sort") == "asc" else
-            "Top {count} {groups} by {metric}: {labels}."
-        )
-        ranking = translate(template, language, count=format_number(len(rows), language), groups=groups,
-                            metric=translate(_METRIC_SORT_LABELS[metric], language), labels=", ".join(labels))
         key = "percentage_share" if metric == "revenue_share" else metric
-        lead = translate(
-            "{label}: {amount}.", language, label=labels[0], amount=_display_metric(first[key], metric, language),
+        answer = _summary(
+            "bottom" if plan.get("sort") == "asc" else "top", language, metric,
+            label=_display_group(field, first[field], language), amount=_display_metric(first[key], metric, language),
         )
-        return _with_period(f"{ranking} {lead}", plan, language)
+        return _with_scope(answer, plan, language)
     if operation == "percentage_share":
         region = plan.get("region")
         ranked = (
@@ -505,15 +522,15 @@ def format_analysis_answer(
             "{subject} accounted for {share} of total revenue.", language, subject=subject,
             share=format_percent(first["percentage_share"], language),
         )
-        return _with_period(answer, plan, language)
+        return _with_scope(answer, plan, language)
     if operation == "aggregate":
         key = "percentage_share" if metric == "revenue_share" else metric
-        answer = translate(
-            "{label}: {amount}.", language, label=_display_group(field, first[field], language),
-            amount=_display_metric(first[key], metric, language),
+        representative = rows[-1] if field in {"month", "year"} and not plan.get("sort") else first
+        answer = _summary(
+            "breakdown", language, metric, label=_display_group(field, representative[field], language),
+            amount=_display_metric(representative[key], metric, language),
         )
-        details = translate("The revenue breakdown is in the table below.", language) if metric == "revenue" else ""
-        return _with_period(" ".join(filter(None, (answer, details))), plan, language)
+        return _with_scope(answer, plan, language)
     field = {
         "revenue_by_category": "category", "revenue_by_region": "region",
         "monthly_revenue": "month",
@@ -522,6 +539,6 @@ def format_analysis_answer(
         representative = rows[-1] if field == "month" else first
         label = _display_group(field, representative[field], language)
         amount = format_currency(representative["revenue"], language)
-        lead = translate("{label}: {amount}.", language, label=label, amount=amount)
-        return f"{lead} {translate('The revenue breakdown is in the table below.', language)}"
+        lead = _summary("breakdown", language, "revenue", label=label, amount=amount)
+        return _with_scope(lead, plan, language)
     return translate("The revenue breakdown is in the table below.", language)

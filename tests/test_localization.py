@@ -83,7 +83,7 @@ def test_legacy_comparison_payload_does_not_replace_authoritative_answer() -> No
     assert _display_answer(reply, "en", "tr") == reply["answer"]
 
     reply["analysis"]["comparison"] = {"difference": "-25.00", "direction": "decrease"}
-    assert "Difference: ₺25.00." in _display_answer(reply, "en", "tr")
+    assert _display_answer(reply, "en", "tr") == "A earned ₺25.00 more in revenue than B."
 
 
 def test_legacy_missing_data_has_an_explanation_during_a_mixed_deployment(
@@ -99,12 +99,61 @@ def test_legacy_missing_data_has_an_explanation_during_a_mixed_deployment(
 
 
 @pytest.mark.parametrize("language", ["tr", "en"])
-def test_zero_baseline_preserves_financial_difference_without_percentage(language: Language) -> None:
+def test_zero_baseline_explains_why_percentage_is_unavailable(language: Language) -> None:
     answer = format_analysis_answer(
         {"operation": "percentage_change", "metric": "revenue"},
         [{"period": "2024", "revenue": "0.00"}, {"period": "2025", "revenue": "1.55"}],
         language, comparison={"difference": "1.55", "direction": "increase", "zero_baseline": True},
     )
-    assert ("Fark: 1,55 ₺." if language == "tr" else "Difference: ₺1.55.") in answer
-    assert ("Başlangıç değeri sıfır" if language == "tr" else "baseline is zero") in answer
+    assert ("sıfırdan başladığı" if language == "tr" else "2024 started at zero") in answer
     assert "%" not in answer
+
+
+@pytest.mark.parametrize(
+    ("difference", "direction", "language", "expected"),
+    [
+        ("65528.70", "increase", "en", "Marmara earned ₺65,528.70 more in revenue than Aegean."),
+        ("-65528.70", "decrease", "tr", "Ege, Marmara ile karşılaştırıldığında 65.528,70 ₺ daha fazla ciro elde etti."),
+        ("0.00", "unchanged", "en", "Aegean and Marmara had the same total revenue."),
+        ("0.00", "unchanged", "tr", "Ege ve Marmara için toplam ciro aynıydı."),
+    ],
+)
+def test_group_comparison_uses_direction_without_repeating_table_values(
+    difference: str, direction: str, language: Language, expected: str,
+) -> None:
+    rows = [{"region": "Aegean", "revenue": "283259.00"}, {"region": "Marmara", "revenue": "283259.00"}]
+    if direction != "unchanged":
+        higher_index = 1 if direction == "increase" else 0
+        rows[higher_index]["revenue"] = "348787.70"
+    summary: dict[str, object] = {"difference": difference, "direction": direction}
+    answer = format_analysis_answer(
+        {"operation": "group_comparison", "group_by": "region", "metric": "revenue"},
+        rows, language, comparison=summary,
+    )
+    assert answer == expected
+    assert summary["difference"] == difference
+
+
+@pytest.mark.parametrize(
+    ("language", "expected"),
+    [
+        ("en", "Total revenue was unchanged in February compared with January."),
+        ("tr", "Şubat ayında toplam ciro, Ocak ayına göre değişmedi."),
+    ],
+)
+def test_unchanged_period_uses_plain_language(language: Language, expected: str) -> None:
+    answer = format_analysis_answer(
+        {"operation": "percentage_change", "metric": "revenue"},
+        [{"period": "month:1", "revenue": "50.00"}, {"period": "month:2", "revenue": "50.00"}],
+        language, comparison={"difference": "0.00", "percentage_change": "0.00", "direction": "unchanged"},
+    )
+    assert answer == expected
+
+
+def test_missing_comparison_names_missing_period_without_implying_zero() -> None:
+    answer = format_analysis_answer(
+        {"operation": "percentage_change", "metric": "revenue"},
+        [{"period": "month:1", "revenue": "50.00"}],
+        "tr", outcome="missing_data", comparison={"missing": ["month:2"]},
+    )
+    assert answer == "Şubat (kayıtlı tüm yıllar) için satış kaydı bulunmadığından karşılaştırma tamamlanamadı."
