@@ -99,8 +99,12 @@ In Streamlit, upload a synthetic CSV through **Data Quality** and click
 `2025 yılında toplam satış geliri neydi?` or `Compare revenue by region.`
 The analyst uses all matching saved orders, including previous uploads.
 It supports total revenue, the best-selling product by units, revenue by
-category or region, and monthly revenue. Optional filters are a calendar
-year and named categories or regions.
+category or region, monthly revenue, and the top 1 to 20 categories or regions
+by revenue or units sold. It also calculates the revenue share of a named region
+or the combined share of the top groups by revenue. Optional filters are a
+calendar year and named categories or regions. The share uses the total revenue
+within that scope as its denominator and rounds the final percentage to two
+decimal places.
 
 Server-side clients can call `POST /ai/ask` with `X-App-Key` and a JSON body:
 
@@ -109,7 +113,9 @@ Server-side clients can call `POST /ai/ask` with `X-App-Key` and a JSON body:
 ```
 
 The response includes the question, a grounded answer, and the analysis plan,
-rows, and status. A valid question with no matching records returns `no_data`.
+rows, and status in `analysis`. A question can request up to three analyses.
+When present, `additional_analyses` contains the second and third results in
+request order. A valid analysis with no matching records returns `no_data`.
 Questions are limited to 500 characters and grouped results to 50 rows.
 
 `POST /ai/ask` accepts up to **5 requests per IP in a rolling 60-second

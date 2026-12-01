@@ -61,6 +61,7 @@ class AnalystReply(TypedDict):
     question: str
     answer: str
     analysis: AnalystResult
+    additional_analyses: NotRequired[list[AnalystResult]]
 
 
 def _is_production() -> bool:

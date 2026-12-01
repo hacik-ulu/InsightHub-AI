@@ -8,8 +8,8 @@ from frontend.ui import page_heading
 EXAMPLES = (
     "2025 yılında toplam satış geliri neydi?",
     "En çok satan ürün hangisiydi?",
-    "Compare revenue by region.",
-    "Show the monthly revenue trend for 2025.",
+    "En çok ciro yapan ilk 3 kategori hangileri?",
+    "What percentage of total revenue comes from Marmara?",
 )
 
 
@@ -47,15 +47,17 @@ def render_ai_analyst() -> None:
     with st.container(border=True, key="analyst-answer"):
         st.subheader("Answer", anchor=False)
         st.text(reply["answer"])
-        result = reply["analysis"]
-        if result["rows"]:
-            st.dataframe(
-                result["rows"], hide_index=True,
-                column_config={
-                    "revenue": "Revenue (TRY)", "units_sold": "Units sold",
-                    "product_name": "Product", "category": "Category",
-                    "region": "Region", "month": "Month",
-                },
-            )
-        if result.get("truncated"):
-            st.caption("Only 50 groups are shown. Add a filter to narrow the result.")
+        for result in [reply["analysis"], *reply.get("additional_analyses", [])]:
+            if result["rows"]:
+                st.dataframe(
+                    result["rows"], hide_index=True,
+                    column_config={
+                        "revenue": "Revenue (TRY)", "units_sold": "Units sold",
+                        "product_name": "Product", "category": "Category",
+                        "region": "Region", "month": "Month",
+                        "total_revenue": "Total revenue (TRY)",
+                        "percentage_share": "Share (%)",
+                    },
+                )
+            if result.get("truncated"):
+                st.caption("Only 50 groups are shown. Add a filter to narrow the result.")
