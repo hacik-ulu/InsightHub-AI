@@ -7,6 +7,8 @@ from urllib.parse import urlsplit
 
 import requests
 
+from localization import DEFAULT_LANGUAGE, Language, format_number, localize_api_detail, translate
+
 DEFAULT_API_BASE_URL = "http://127.0.0.1:8000"
 HEALTH_TIMEOUT_SECONDS = 2.0
 UPLOAD_TIMEOUT_SECONDS = (2.0, 30.0)
@@ -51,6 +53,7 @@ class APIConfigurationError(ValueError):
 
 
 class AnalystResult(TypedDict):
+    plan: NotRequired[dict[str, object]]
     status: Literal["ok", "no_data"]
     currency: str
     rows: list[dict[str, str]]
@@ -98,9 +101,10 @@ def _api_base_url() -> str:
     raise APIConfigurationError("Set API_BASE_URL to the deployed backend HTTPS URL.")
 
 
-def _with_cold_start_hint(message: str) -> str:
+def _with_cold_start_hint(message: str, language: Language) -> str:
     if _is_production():
-        return f"{message} The backend may be waking up. Wait a minute, then try again."
+        hint = translate("The backend may be waking up. Wait a minute, then try again.", language)
+        return f"{message} {hint}"
     return message
 
 
@@ -128,7 +132,9 @@ def is_backend_online() -> bool:
     return isinstance(payload, dict) and payload.get("status") == "ok"
 
 
-def upload_sales_csv(filename: str, content: bytes) -> UploadReport:
+def upload_sales_csv(
+    filename: str, content: bytes, language: Language = DEFAULT_LANGUAGE,
+) -> UploadReport:
     """Upload a CSV and return the backend's validation report and preview."""
     try:
         response = requests.post(
@@ -139,11 +145,11 @@ def upload_sales_csv(filename: str, content: bytes) -> UploadReport:
             allow_redirects=False,
         )
     except APIConfigurationError as error:
-        raise UploadError(str(error)) from None
+        raise UploadError(translate(str(error), language)) from None
     except requests.Timeout:
-        raise UploadError(_with_cold_start_hint("The upload timed out.")) from None
+        raise UploadError(_with_cold_start_hint(translate("The upload timed out.", language), language)) from None
     except requests.RequestException:
-        raise UploadError(_with_cold_start_hint("Could not reach the backend.")) from None
+        raise UploadError(_with_cold_start_hint(translate("Could not reach the backend.", language), language)) from None
 
     try:
         payload = response.json()
@@ -151,16 +157,19 @@ def upload_sales_csv(filename: str, content: bytes) -> UploadReport:
         payload = None
 
     if response.status_code != 200:
+        fallback = translate("The analysis failed (HTTP {status}).", language,
+                             status=str(response.status_code))
         if response.status_code == 401:
-            raise UploadError("API access was denied. Check the application configuration.")
+            raise UploadError(translate("API access was denied. Check the application configuration.", language))
         detail = payload.get("detail") if isinstance(payload, dict) else None
         if response.status_code in {400, 413, 415, 422, 503} and isinstance(detail, str):
-            raise UploadError(detail)
+            raise UploadError(localize_api_detail(detail, language, fallback))
         if response.status_code in {502, 503, 504}:
             raise UploadError(_with_cold_start_hint(
-                f"The backend is temporarily unavailable (HTTP {response.status_code})."
+                translate("The backend is temporarily unavailable (HTTP {status}).", language,
+                          status=str(response.status_code)), language,
             ))
-        raise UploadError(f"The analysis failed (HTTP {response.status_code}).")
+        raise UploadError(fallback)
 
     if isinstance(payload, dict):
         has_counts = all(
@@ -175,25 +184,33 @@ def upload_sales_csv(filename: str, content: bytes) -> UploadReport:
         if has_counts and has_tables:
             return cast(UploadReport, payload)
 
-    raise UploadError("The backend returned an unexpected analysis response.")
+    raise UploadError(translate("The backend returned an unexpected analysis response.", language))
 
 
-def ask_sales_question(question: str) -> AnalystReply:
+def ask_sales_question(question: str, language: Language | None = None) -> AnalystReply:
     """Submit a sales question to FastAPI and return its grounded answer."""
+    display_language = language or DEFAULT_LANGUAGE
+    body = {"question": question}
+    if language is not None:
+        body["language"] = language
     try:
         response = requests.post(
             f"{_api_base_url()}/ai/ask",
-            json={"question": question},
+            json=body,
             headers=_app_access_headers(),
             timeout=ASK_TIMEOUT_SECONDS,
             allow_redirects=False,
         )
     except APIConfigurationError as error:
-        raise AnalystRequestError(str(error)) from None
+        raise AnalystRequestError(translate(str(error), display_language)) from None
     except requests.Timeout:
-        raise AnalystRequestError(_with_cold_start_hint("The request timed out.")) from None
+        raise AnalystRequestError(_with_cold_start_hint(
+            translate("The request timed out.", display_language), display_language,
+        )) from None
     except requests.RequestException:
-        raise AnalystRequestError(_with_cold_start_hint("Could not reach the backend.")) from None
+        raise AnalystRequestError(_with_cold_start_hint(
+            translate("Could not reach the backend.", display_language), display_language,
+        )) from None
 
     try:
         payload = response.json()
@@ -201,16 +218,29 @@ def ask_sales_question(question: str) -> AnalystReply:
         payload = None
 
     if response.status_code != 200:
+        fallback = translate("The AI request failed (HTTP {status}).", display_language,
+                             status=str(response.status_code))
         if response.status_code == 401:
-            raise AnalystRequestError("API access was denied. Check the application configuration.")
+            raise AnalystRequestError(translate(
+                "API access was denied. Check the application configuration.", display_language,
+            ))
+        if response.status_code == 429:
+            seconds = response.headers.get("Retry-After", "")
+            if seconds.isascii() and seconds.isdecimal() and len(seconds) <= 6:
+                raise AnalystRequestError(translate(
+                    "Too many AI requests. Try again in {seconds} seconds.", display_language,
+                    seconds=format_number(seconds, display_language),
+                ))
+            raise AnalystRequestError(translate("Too many AI requests. Try again shortly.", display_language))
         detail = payload.get("detail") if isinstance(payload, dict) else None
         if response.status_code in {422, 502, 503, 504} and isinstance(detail, str):
-            raise AnalystRequestError(detail)
+            raise AnalystRequestError(localize_api_detail(detail, display_language, fallback))
         if response.status_code in {502, 503, 504}:
             raise AnalystRequestError(_with_cold_start_hint(
-                f"The backend is temporarily unavailable (HTTP {response.status_code})."
+                translate("The backend is temporarily unavailable (HTTP {status}).", display_language,
+                          status=str(response.status_code)), display_language,
             ))
-        raise AnalystRequestError(f"The AI request failed (HTTP {response.status_code}).")
+        raise AnalystRequestError(fallback)
 
     if isinstance(payload, dict) and isinstance(payload.get("answer"), str):
         analysis = payload.get("analysis")
@@ -221,4 +251,4 @@ def ask_sales_question(question: str) -> AnalystReply:
             and all(isinstance(row, dict) for row in analysis["rows"])
         ):
             return cast(AnalystReply, payload)
-    raise AnalystRequestError("The backend returned an unexpected answer.")
+    raise AnalystRequestError(translate("The backend returned an unexpected answer.", display_language))

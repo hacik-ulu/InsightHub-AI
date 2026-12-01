@@ -18,6 +18,8 @@ from sqlalchemy.engine import RowMapping
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.sql import ColumnElement
 
+from localization import DEFAULT_LANGUAGE, Language, format_analysis_answer, translate
+
 from . import database
 from .ai_rate_limit import enforce_ai_rate_limit
 from .authentication import require_app_access
@@ -108,7 +110,7 @@ class AnalysisSpec(BaseModel):
 
 
 class AnalysisStep(AnalysisSpec):
-    language: Literal["tr", "en"]
+    language: Language
 
 
 class AnalysisPlan(AnalysisStep):
@@ -121,6 +123,7 @@ class AnalystQuestion(BaseModel):
     question: Annotated[str, StringConstraints(
         strip_whitespace=True, min_length=1, max_length=MAX_QUESTION_LENGTH
     )]
+    language: Language | None = None
 
 
 class AnalysisResult(BaseModel):
@@ -270,12 +273,9 @@ def query_sales(plan: AnalysisPlan) -> list[AnalysisResult]:
         for spec in plan.additional_analyses or []
     )
     if any(step.operation == "unsupported" for step in steps):
-        message = (
-            "Bu soru desteklenmiyor. Gelir, en çok satan ürün veya satış trendini sorabilirsin."
-            if plan.language == "tr" else
-            "This question is not supported. Ask about revenue, best-selling products, or sales trends."
+        raise AnalystError(
+            422, "This question is not supported. Ask about revenue, best-selling products, or sales trends.",
         )
-        raise AnalystError(422, message)
 
     try:
         with database.get_engine().begin() as connection:
@@ -328,48 +328,6 @@ def _format_result(plan: AnalysisStep, records: Sequence[RowMapping]) -> Analysi
     )
 
 
-def _format_answer(result: AnalysisResult) -> str:
-    turkish = result.plan.language == "tr"
-    if not result.rows:
-        return "Eşleşen satış kaydı bulunamadı." if turkish else "No matching sales records were found."
-    first = result.rows[0]
-    if result.plan.operation == "total_revenue":
-        amount = f"{Decimal(first['revenue']):,.2f}"
-        if turkish:
-            amount = amount.translate(str.maketrans(",.", ".,"))
-            return f"Toplam gelir {amount} TRY."
-        return f"Total revenue was {amount} TRY."
-    if result.plan.operation == "top_product":
-        product, units = first["product_name"], first["units_sold"]
-        if turkish:
-            return f"En çok satan ürün {product}. Satılan adet: {units}."
-        return f"{product} was the best-selling product, with {units} units sold."
-    if result.plan.operation == "top_n":
-        group_key = result.plan.group_by or "category"
-        groups = ", ".join(row[group_key] for row in result.rows)
-        if turkish:
-            dimension = "kategoriler" if group_key == "category" else "bölgeler"
-            metric = "satış adedine" if result.plan.metric == "units_sold" else "ciroya"
-            return f"{metric.capitalize()} göre ilk {len(result.rows)} {dimension}: {groups}."
-        dimension = "categories" if group_key == "category" else "regions"
-        metric = "units sold" if result.plan.metric == "units_sold" else "revenue"
-        return f"Top {len(result.rows)} {dimension} by {metric}: {groups}."
-    if result.plan.operation == "percentage_share":
-        share = first["percentage_share"]
-        if result.plan.region is not None:
-            subject = result.plan.region
-        elif turkish:
-            dimension = "kategoriler" if result.plan.group_by == "category" else "bölgeler"
-            subject = f"Ciroya göre ilk {result.plan.top_n} {dimension}"
-        else:
-            dimension = "categories" if result.plan.group_by == "category" else "regions"
-            subject = f"Top {result.plan.top_n} {dimension} by revenue"
-        if turkish:
-            return f"{subject} için toplam cirodaki pay %{share.replace('.', ',')}."
-        return f"{subject} accounted for {share}% of total revenue."
-    return "Gelir dökümü aşağıdaki tabloda." if turkish else "The revenue breakdown is in the table below."
-
-
 @router.post(
     "/ai/ask",
     dependencies=[Depends(require_app_access), Depends(enforce_ai_rate_limit)],
@@ -381,14 +339,20 @@ def _format_answer(result: AnalysisResult) -> str:
 )
 def ask_sales_question(request: AnalystQuestion) -> AnalystReply:
     """Return an answer grounded in the configured PostgreSQL sales table."""
+    language = request.language or DEFAULT_LANGUAGE
     try:
-        result, *additional = query_sales(classify_question(request.question))
+        plan = classify_question(request.question)
+        language = request.language or plan.language
+        result, *additional = query_sales(plan)
     except AnalystError as error:
-        raise HTTPException(error.status_code, str(error)) from None
+        raise HTTPException(error.status_code, translate(str(error), language)) from None
 
     return AnalystReply(
         question=request.question,
-        answer="\n".join(_format_answer(item) for item in [result, *additional]),
+        answer="\n".join(
+            format_analysis_answer(item.plan.model_dump(), item.rows, language)
+            for item in [result, *additional]
+        ),
         analysis=result,
         additional_analyses=additional,
     )

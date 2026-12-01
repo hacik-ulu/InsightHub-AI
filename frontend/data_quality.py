@@ -3,7 +3,8 @@
 import streamlit as st
 
 from frontend.api_client import UploadError, UploadReport, upload_sales_csv
-from frontend.ui import format_count, metric_card, page_heading
+from frontend.ui import current_language, localized_table, metric_card, page_heading
+from localization import COLUMN_LABELS, Language, format_number, format_percent, translate
 
 REPORT_KEY = "data_quality_report"
 
@@ -17,66 +18,80 @@ def _clear_report() -> None:
     st.session_state.pop(REPORT_KEY, None)
 
 
-def _render_report(report: UploadReport) -> None:
+def _render_report(report: UploadReport, language: Language) -> None:
     score = calculate_quality_score(report["valid_records"], report["total_records"])
     total, valid, invalid, quality = st.columns(4, gap="small")
     with total:
-        metric_card("quality-total", "Total Records", format_count(report["total_records"]), "table_rows")
+        metric_card("quality-total", translate("Total Records", language),
+                    format_number(report["total_records"], language), "table_rows")
     with valid:
-        metric_card("quality-valid", "Valid Records", format_count(report["valid_records"]), "check_circle")
+        metric_card("quality-valid", translate("Valid Records", language),
+                    format_number(report["valid_records"], language), "check_circle")
     with invalid:
-        metric_card("quality-invalid", "Invalid Records", format_count(report["invalid_records"]), "error_outline")
+        metric_card("quality-invalid", translate("Invalid Records", language),
+                    format_number(report["invalid_records"], language), "error_outline")
     with quality:
-        metric_card("quality-score", "Data Quality Score", f"{score:.2f}%", "fact_check", progress=score / 100)
+        metric_card("quality-score", translate("Data Quality Score", language),
+                    format_percent(score, language), "fact_check", progress=score / 100)
 
     errors, preview = report["errors"], report["preview"]
     with st.container(key="quality-tables", border=True):
         issues_tab, preview_tab = st.tabs([
-            f"Error Details ({format_count(len(errors))})",
-            f"Cleaned Data Preview ({format_count(len(preview))})",
+            translate("Error Details ({count})", language, count=format_number(len(errors), language)),
+            translate("Cleaned Data Preview ({count})", language,
+                      count=format_number(len(preview), language)),
         ])
         with issues_tab:
             if errors:
-                st.dataframe(
-                    errors,
-                    hide_index=True,
+                localized_table(
+                    _localize_errors(errors, language), language,
                     row_height=36,
                     column_order=("row_number", "column", "message"),
                     column_config={
-                        "row_number": st.column_config.NumberColumn("CSV row", width="small"),
-                        "column": st.column_config.TextColumn("Field", width="medium"),
-                        "message": st.column_config.TextColumn("Validation message", width="large"),
+                        "row_number": st.column_config.NumberColumn(translate("CSV row", language), width="small"),
+                        "column": st.column_config.TextColumn(translate("Field", language), width="medium"),
+                        "message": st.column_config.TextColumn(
+                            translate("Validation message", language), width="large",
+                        ),
                     },
                 )
             else:
-                st.success("No row errors reported.", icon=":material/check_circle:")
+                st.success(translate("No row errors reported.", language), icon=":material/check_circle:")
         with preview_tab:
             if preview:
-                st.dataframe(
-                    preview,
-                    hide_index=True,
+                localized_table(
+                    preview, language,
                     row_height=36,
-                    column_config={
-                        "order_id": "Order ID",
-                        "order_date": "Order date",
-                        "product_name": "Product",
-                        "category": "Category",
-                        "quantity": st.column_config.NumberColumn("Units", format="localized"),
-                        "unit_price": st.column_config.NumberColumn("Unit price (TRY)", format="accounting"),
-                        "region": "Region",
-                    },
+                    column_config={key: translate(label, language) for key, label in COLUMN_LABELS.items()},
                 )
             else:
-                st.caption("No valid records to preview.")
+                st.caption(translate("No valid records to preview.", language))
+
+
+def _localize_errors(errors: list[dict[str, object]], language: Language) -> list[dict[str, object]]:
+    displayed = []
+    for error in errors:
+        field = str(error["column"])
+        label = translate(COLUMN_LABELS[field], language) if language == "tr" and field in COLUMN_LABELS else field
+        displayed.append({
+            **error,
+            "column": f"{label} ({field})" if label != field else field,
+            "message": translate(str(error["message"]), language),
+        })
+    return displayed
 
 
 def render_data_quality() -> None:
     """Render file selection, analysis feedback, and the session's report."""
-    page_heading("quality", "Data Quality", "Validate sales records before they enter your analytics.")
+    language = current_language()
+    page_heading(
+        "quality", translate("Data Quality", language),
+        translate("Validate sales records before they enter your analytics.", language),
+    )
     with st.container(key="quality-upload", border=True):
-        st.markdown("#### Upload sales data")
+        st.markdown(f"#### {translate('Upload sales data', language)}")
         file = st.file_uploader(
-            "Sales CSV",
+            translate("Sales CSV", language),
             type="csv",
             max_upload_size=5,
             key="sales_csv",
@@ -84,19 +99,20 @@ def render_data_quality() -> None:
             label_visibility="collapsed",
         )
         analyze = st.button(
-            "Analyze Data", type="primary", icon=":material/analytics:", disabled=file is None
+            translate("Analyze Data", language), type="primary",
+            icon=":material/analytics:", disabled=file is None,
         )
 
         if analyze and file is not None:
             _clear_report()
-            with st.spinner("Analyzing sales data..."):
+            with st.spinner(translate("Analyzing sales data...", language)):
                 try:
                     st.session_state[REPORT_KEY] = upload_sales_csv(
-                        file.name, file.getvalue()
+                        file.name, file.getvalue(), language,
                     )
                 except UploadError as error:
                     st.error(str(error))
 
     report = st.session_state.get(REPORT_KEY)
     if report is not None:
-        _render_report(report)
+        _render_report(report, language)

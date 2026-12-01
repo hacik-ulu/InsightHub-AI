@@ -94,6 +94,10 @@ private. The backend sends the question to Gemini 3.5 Flash-Lite to select
 an analysis. It supplies no database rows or credentials to Gemini. Ask about
 sales aggregates and avoid including private information in questions.
 
+Use the sidebar's language selector to switch between English and Turkish.
+The selection applies to navigation, chart and table labels, number formatting,
+and analyst answers. You can ask questions in either language.
+
 In Streamlit, upload a synthetic CSV through **Data Quality** and click
 **Analyze Data** to save the valid sales. Open **AI Data Analyst** and ask
 `2025 yılında toplam satış geliri neydi?` or `Compare revenue by region.`
@@ -109,11 +113,13 @@ decimal places.
 Server-side clients can call `POST /ai/ask` with `X-App-Key` and a JSON body:
 
 ```json
-{"question": "Show the monthly revenue trend for 2025."}
+{"question": "Show the monthly revenue trend for 2025.", "language": "en"}
 ```
 
 The response includes the question, a grounded answer, and the analysis plan,
 rows, and status in `analysis`. A question can request up to three analyses.
+The optional `language` field accepts `en` or `tr`. When omitted, the analyst
+uses the language detected from the question.
 When present, `additional_analyses` contains the second and third results in
 request order. A valid analysis with no matching records returns `no_data`.
 Questions are limited to 500 characters and grouped results to 50 rows.

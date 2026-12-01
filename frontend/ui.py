@@ -1,9 +1,17 @@
 """Shared presentation components for the InsightHub workspace."""
 
+from collections.abc import Mapping, Sequence
 from decimal import Decimal
 from pathlib import Path
+from typing import Any
 
+import pandas as pd
 import streamlit as st
+
+from localization import (
+    DEFAULT_LANGUAGE, Language, format_currency, format_month, format_number,
+    format_percent, localize_label, translate,
+)
 
 BLUE = "#2457DC"
 NAVY = "#14213D"
@@ -11,6 +19,11 @@ MUTED = "#526480"
 BORDER = "#E2E9F2"
 CHART_COLORS = (BLUE, "#173774", "#477EEA", "#659FE8", "#8CB9F1", "#52689F")
 STYLESHEET = Path(__file__).with_name("workspace.css")
+LANGUAGE_KEY = "workspace_language"
+
+
+def current_language() -> Language:
+    return "tr" if st.session_state.get(LANGUAGE_KEY) == "tr" else DEFAULT_LANGUAGE
 
 
 def load_workspace_styles() -> None:
@@ -18,13 +31,13 @@ def load_workspace_styles() -> None:
     st.html(STYLESHEET)
 
 
-def sidebar_brand() -> None:
+def sidebar_brand(language: Language) -> None:
     """Render a compact InsightHub AI wordmark above the navigation."""
     st.html(
         '<div class="ih-brand">'
         '<span class="ih-mark" aria-hidden="true">IH</span>'
         '<div><strong>InsightHub <span>AI</span></strong>'
-        '<small>Business Intelligence</small></div></div>'
+        f'<small>{translate("Business Intelligence", language)}</small></div></div>'
     )
 
 
@@ -45,9 +58,27 @@ def metric_card(
             st.progress(progress)
 
 
-def format_count(count: int) -> str:
-    return f"{count:,}"
-
-
-def format_try(amount: float | str) -> str:
-    return f"{Decimal(str(amount)):,.2f} TRY"
+def localized_table(
+    rows: Sequence[Mapping[str, object]], language: Language, **options: Any,
+) -> None:
+    """Give Streamlit numeric cells for sorting and separately formatted display values."""
+    frame = pd.DataFrame(rows)
+    columns = set(frame.columns)
+    formats = {}
+    for column in ("category", "region"):
+        if column in columns:
+            frame[column] = [localize_label(column, value, language) for value in frame[column]]
+    if "month" in columns:
+        formats["month"] = lambda value: format_month(value, language)
+    for column in ("revenue", "total_revenue", "unit_price", "percentage_share", "units_sold", "quantity"):
+        if column in columns:
+            frame[column] = frame[column].map(lambda value: Decimal(str(value)))
+    for column in ("revenue", "total_revenue", "unit_price"):
+        if column in columns:
+            formats[column] = lambda value: format_currency(value, language)
+    for column in ("row_number", "units_sold", "quantity"):
+        if column in columns:
+            formats[column] = lambda value: format_number(value, language)
+    if "percentage_share" in columns:
+        formats["percentage_share"] = lambda value: format_percent(value, language)
+    st.dataframe(frame.style.format(formats), hide_index=True, **options)

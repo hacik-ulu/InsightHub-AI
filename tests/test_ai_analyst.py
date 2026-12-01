@@ -1,10 +1,12 @@
 """Test the analyst with an isolated database and a mocked Gemini SDK."""
 
 import json
+from decimal import Decimal
 from pathlib import Path
 from unittest.mock import Mock
 
 import httpx2
+import pyarrow as pa
 import pytest
 import requests
 from fastapi.testclient import TestClient
@@ -70,7 +72,7 @@ def test_analyst_returns_real_aggregate_rows(
     assert result["analysis"]["rows"] == expected
     assert result["analysis"]["currency"] == "TRY"
     if plan["operation"] == "total_revenue":
-        assert result["answer"] == "Toplam gelir 90,50 TRY."
+        assert result["answer"] == "Toplam ciro 90,50 ₺."
     assert call.call_args.kwargs["contents"] == question.strip()
     assert call.call_args.kwargs["config"].response_json_schema["additionalProperties"] is False
     assert factory.call_args.kwargs["http_options"].timeout == 10_000
@@ -345,7 +347,7 @@ def test_multiple_analyses_keep_the_original_response_fields(
     payload = response.json()
     assert "A, B, C" in payload["answer"]
     assert "27.78%" in payload["answer"]
-    assert "360.00 TRY" in payload["answer"]
+    assert "₺360.00" in payload["answer"]
     assert payload["analysis"]["plan"]["operation"] == "top_n"
     assert [result["plan"]["operation"] for result in payload["additional_analyses"]] == [
         "percentage_share", "total_revenue",
@@ -370,9 +372,10 @@ def test_streamlit_displays_the_endpoint_answer(
     client = authenticated_client
     seed_sales(client)
     monkeypatch.setattr(requests, "get", lambda *a, **kw: client.get("/health"))
-    monkeypatch.setattr(requests, "post", lambda *a, **kw: client.post(
+    post = Mock(side_effect=lambda *a, **kw: client.post(
         "/ai/ask", json=kw["json"], headers=kw["headers"],
     ))
+    monkeypatch.setattr("requests.post", post)
     ui = AppTest.from_file(str(ROOT / "frontend" / "app.py")).run()
     ui._page_hash = next(
         link.proto.page_script_hash for link in ui.sidebar.page_link
@@ -383,7 +386,73 @@ def test_streamlit_displays_the_endpoint_answer(
     ui.button[0].click().run()
 
     assert not ui.exception
-    assert any("Total revenue was 120.50 TRY." in item.value for item in ui.text)
+    assert any("Total revenue was ₺120.50." in item.value for item in ui.text)
     assert any("West accounted for 75.10%" in item.value for item in ui.text)
-    assert ui.dataframe[0].value.iloc[0]["revenue"] == "120.50"
-    assert ui.dataframe[1].value.iloc[0]["percentage_share"] == "75.10"
+    assert ui.dataframe[0].value.iloc[0]["revenue"] == Decimal("120.50")
+    assert ui.dataframe[1].value.iloc[0]["percentage_share"] == Decimal("75.10")
+
+    ui.sidebar.selectbox[0].set_value("tr").run()
+
+    assert not ui.exception
+    assert any("Toplam ciro 120,50 ₺." in item.value for item in ui.text)
+    assert any("%75,10" in item.value for item in ui.text)
+    revenue_table = ui.dataframe[0].proto.arrow_data
+    assert pa.types.is_decimal(pa.ipc.open_stream(revenue_table.data).schema.field("revenue").type)
+    display = pa.ipc.open_stream(revenue_table.styler.display_values).read_all()
+    assert display.column("revenue").to_pylist() == ["120,50 ₺"]
+    post.assert_called_once()
+    assert post.call_args.kwargs["json"]["language"] == "en"
+    gemini[1].assert_called_once()
+
+
+@pytest.mark.parametrize(
+    ("question", "plan_language", "language", "answer"),
+    [
+        ("Toplam ciro nedir?", "tr", "en", "Total revenue was ₺120.50."),
+        ("What was total revenue?", "en", "tr", "Toplam ciro 120,50 ₺."),
+    ],
+)
+def test_requested_language_controls_answer_without_changing_rows(
+    authenticated_client: TestClient, gemini: tuple[Mock, Mock], question: str,
+    plan_language: str, language: str, answer: str,
+) -> None:
+    seed_sales(authenticated_client)
+    gemini[1].return_value.text = json.dumps({
+        "operation": "total_revenue", "language": plan_language,
+    })
+    response = authenticated_client.post("/ai/ask", json={"question": question, "language": language})
+
+    assert response.status_code == 200
+    assert response.json()["answer"] == answer
+    assert response.json()["analysis"]["rows"] == [{"revenue": "120.50"}]
+    gemini[1].assert_called_once()
+    assert gemini[1].call_args.kwargs["contents"] == question
+
+
+def test_analyst_rejects_unknown_language(
+    authenticated_client: TestClient, gemini: tuple[Mock, Mock],
+) -> None:
+    response = authenticated_client.post(
+        "/ai/ask", json={"question": "What was total revenue?", "language": "fr"},
+    )
+    assert response.status_code == 422
+    gemini[0].assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("operation", "status", "key", "expected"),
+    [
+        ("total_revenue", 200, "answer", "Eşleşen satış kaydı bulunamadı."),
+        ("unsupported", 422, "detail", "Bu soru desteklenmiyor."),
+    ],
+)
+def test_analyst_localizes_empty_and_unsupported_answers(
+    authenticated_client: TestClient, gemini: tuple[Mock, Mock],
+    operation: str, status: int, key: str, expected: str,
+) -> None:
+    gemini[1].return_value.text = json.dumps({"operation": operation, "language": "en"})
+    response = authenticated_client.post(
+        "/ai/ask", json={"question": "Analyze my sales", "language": "tr"},
+    )
+    assert response.status_code == status
+    assert response.json()[key].startswith(expected)

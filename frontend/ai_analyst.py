@@ -2,62 +2,70 @@
 
 import streamlit as st
 
-from frontend.api_client import AnalystRequestError, ask_sales_question
-from frontend.ui import page_heading
+from frontend.api_client import AnalystReply, AnalystRequestError, ask_sales_question
+from frontend.ui import current_language, localized_table, page_heading
+from localization import COLUMN_LABELS, format_analysis_answer, translate
 
 EXAMPLES = (
-    "2025 yılında toplam satış geliri neydi?",
-    "En çok satan ürün hangisiydi?",
-    "En çok ciro yapan ilk 3 kategori hangileri?",
+    "What was total revenue in 2025?",
+    "Which product sold the most units?",
+    "Which are the top 3 categories by revenue?",
     "What percentage of total revenue comes from Marmara?",
 )
+REPLY_KEY = "analyst_reply"
 
 
 def render_ai_analyst() -> None:
     """Collect a question and present the API's answer and evidence."""
+    language = current_language()
     page_heading(
-        "analyst", "AI Data Analyst",
-        "Ask about saved sales in Turkish or English.",
+        "analyst", translate("AI Data Analyst", language),
+        translate("Ask about saved sales in Turkish or English.", language),
     )
     with st.container(border=True, key="analyst-question"):
         with st.form("sales-question"):
             question = st.text_area(
-                "Sales question", max_chars=500, placeholder="What was total revenue?",
+                translate("Sales question", language), key="analyst_question", max_chars=500,
+                placeholder=translate("What was total revenue?", language),
             )
             submitted = st.form_submit_button(
-                "Ask Analyst", type="primary", icon=":material/auto_awesome:",
+                translate("Ask Analyst", language), type="primary", icon=":material/auto_awesome:",
             )
-        with st.expander("Example questions"):
+        with st.expander(translate("Example questions", language)):
             for example in EXAMPLES:
-                st.text(example)
+                st.text(translate(example, language))
 
-    if not submitted:
-        return
-    if not question.strip():
-        st.warning("Enter a question to continue.")
+    if submitted:
+        st.session_state.pop(REPLY_KEY, None)
+        if not question.strip():
+            st.warning(translate("Enter a question to continue.", language))
+            return
+
+        try:
+            with st.spinner(translate("Analyzing your question…", language)):
+                st.session_state[REPLY_KEY] = ask_sales_question(question.strip(), language)
+        except AnalystRequestError as error:
+            st.error(str(error))
+            return
+
+    reply: AnalystReply | None = st.session_state.get(REPLY_KEY)
+    if reply is None:
         return
 
-    try:
-        with st.spinner("Analyzing your question…"):
-            reply = ask_sales_question(question.strip())
-    except AnalystRequestError as error:
-        st.error(str(error))
-        return
-
+    results = [reply["analysis"], *reply.get("additional_analyses", [])]
+    plans = [item.get("plan") for item in results]
+    answers = [
+        format_analysis_answer(plan, item["rows"], language)
+        for plan, item in zip(plans, results, strict=True) if plan is not None
+    ]
     with st.container(border=True, key="analyst-answer"):
-        st.subheader("Answer", anchor=False)
-        st.text(reply["answer"])
-        for result in [reply["analysis"], *reply.get("additional_analyses", [])]:
+        st.subheader(translate("Answer", language), anchor=False)
+        st.text("\n".join(answers) if len(answers) == len(results) else reply["answer"])
+        for result in results:
             if result["rows"]:
-                st.dataframe(
-                    result["rows"], hide_index=True,
-                    column_config={
-                        "revenue": "Revenue (TRY)", "units_sold": "Units sold",
-                        "product_name": "Product", "category": "Category",
-                        "region": "Region", "month": "Month",
-                        "total_revenue": "Total revenue (TRY)",
-                        "percentage_share": "Share (%)",
-                    },
+                localized_table(
+                    result["rows"], language,
+                    column_config={key: translate(label, language) for key, label in COLUMN_LABELS.items()},
                 )
             if result.get("truncated"):
-                st.caption("Only 50 groups are shown. Add a filter to narrow the result.")
+                st.caption(translate("Only 50 groups are shown. Add a filter to narrow the result.", language))
