@@ -181,3 +181,33 @@ def test_streamlit_displays_sources(language, label, authenticated_client, gemin
     assert label in [caption.value for caption in ui.caption]
     assert SOURCE.passage in [item.value for item in ui.text]
     assert f"{SOURCE.title} · {SOURCE.filename}" in [item.value for item in ui.text]
+
+
+@pytest.mark.parametrize(("language", "section", "selected"), [
+    ("en", "Example questions", "What happens if sales target attainment falls below 90%?"),
+    ("tr", "Örnek sorular", "Satış hedefi gerçekleşme oranı %90'ın altındaysa ne yapılır?"),
+])
+def test_streamlit_examples_fill_question_without_sending_it(language, section, selected, monkeypatch):
+    post = MagicMock()
+    post.return_value.status_code = 200
+    post.return_value.json.return_value = {
+        "status": "insufficient_information", "answer": "No matching information.", "sources": [],
+    }
+    monkeypatch.setattr("requests.post", post)
+    ui = AppTest.from_string("from frontend.knowledge import render_knowledge\nrender_knowledge()")
+    ui.session_state[LANGUAGE_KEY] = language
+    ui.run()
+
+    examples = ui.expander[0]
+    assert examples.label == section
+    assert len(examples.button) == 5
+    assert examples.button[2].label == selected
+    examples.button[2].click().run()
+    assert not ui.exception
+    assert ui.text_area[0].value == selected
+    post.assert_not_called()
+
+    ui.button[0].click().run()
+    assert not ui.exception
+    post.assert_called_once()
+    assert post.call_args.kwargs["json"] == {"question": selected, "language": language}

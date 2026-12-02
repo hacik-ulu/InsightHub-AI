@@ -19,6 +19,15 @@ _TURKISH = {
     "Ask Knowledge Assistant": "Bilgi Asistanına Sor",
     "Searching policy documents…": "Politika dokümanları aranıyor…",
     "Source documents": "Kaynak dokümanlar",
+    "How many days do I have to request a standard product return?":
+        "Standart ürün iade süresi kaç gündür?",
+    "What conditions must be met to return a product?":
+        "Ürün iadesi için hangi koşullar sağlanmalıdır?",
+    "What happens if sales target attainment falls below 90%?":
+        "Satış hedefi gerçekleşme oranı %90'ın altındaysa ne yapılır?",
+    "How often are high-turnover items counted?": "Hızlı satılan ürünler ne sıklıkla sayılır?",
+    "What should be done if an inventory count reveals a discrepancy?":
+        "Stok sayımında fark tespit edilirse ne yapılır?",
     "The policy documents do not contain enough information to answer this question.":
         "Politika dokümanlarında bu soruyu yanıtlamak için yeterli bilgi bulunmuyor.",
     "The Knowledge Assistant is temporarily unavailable.": "Bilgi Asistanı geçici olarak kullanılamıyor.",
