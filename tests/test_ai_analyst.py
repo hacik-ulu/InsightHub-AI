@@ -619,7 +619,91 @@ def test_intent_outcomes_do_not_query_sales(
     assert not response.json()["analysis"]["rows"]
     assert messages[index] in response.json()["answer"]
     engine.assert_not_called()
+    assert gemini[1].call_count == (0 if reason == "net_profit" else 1)
+
+
+@pytest.mark.parametrize(("question", "context", "language", "expected_language"), [
+    ("En az kar ettiren ürünleri bulabilir misin?", [], None, "tr"),
+    ("En kârlı üç ürünü sırala.", ["2025 cironuz ne kadar?"], None, "tr"),
+    ("Şubat 2025 net kârı nedir?", [], None, "tr"),
+    ("Ürün bazında kâr marjı nedir?", [], "en", "en"),
+    ("Ürün maliyetini göster.", [], None, "tr"),
+    ("Which products were least profitable?", ["Show total revenue."], None, "en"),
+    ("Rank the bottom 5 products by gross profit margin in 2025.", [], None, "en"),
+    ("What is the unit cost for Mouse?", [], None, "en"),
+    ("Ürünlerin toplam giderleri nedir?", [], None, "tr"),
+    ("Compare revenue and net profit across products.", [], None, "en"),
+    ("What about February?", ["What was January 2025 net profit?"], None, "en"),
+    ("İkisini karşılaştır.", ["Ocak 2025 net kârı ne kadar?", "Peki şubat?"], None, "tr"),
+])
+def test_missing_profit_and_cost_requests_skip_gemini_and_database(
+    authenticated_client, gemini, monkeypatch, question, context, language, expected_language,
+):
+    engine = Mock(side_effect=AssertionError("The database must not be used"))
+    monkeypatch.setattr(database, "get_engine", engine)
+    body = {"question": question, "context": context}
+    if language is not None:
+        body["language"] = language
+    response = authenticated_client.post("/ai/ask", json=body)
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["analysis"]["outcome"] == "missing_data"
+    assert payload["analysis"]["rows"] == []
+    assert payload["analysis"]["plan"]["operation"] == "unsupported"
+    assert payload["analysis"]["plan"]["reason"] == "net_profit"
+    if expected_language == "tr":
+        assert "maliyet ve gider" in payload["answer"]
+        assert "ciroya veya satış adedine göre" in payload["answer"]
+    else:
+        assert "costs and expenses" in payload["answer"]
+        assert "by revenue or units sold" in payload["answer"]
+    gemini[0].assert_not_called()
+    engine.assert_not_called()
+
+
+@pytest.mark.parametrize(("question", "context"), [
+    ("Peki şubat cirosu?", ["Ocak 2025 net kârı ne kadar?"]),
+    ("And February?", ["January 2025 net profit?", "What was January 2025 revenue?"]),
+    ("Show February 2025 revenue, not profit.", []),
+    ("Kâr marjı yerine Şubat 2025 cirosunu göster.", []),
+    ("Kar Botu ürününün Şubat 2025 cirosu nedir?", []),
+    ("Hangi ürün satışta daha hızlı gider? Şubat 2025 cirosuyla sırala.", []),
+])
+def test_profit_mentions_do_not_replace_a_supported_revenue_request(authenticated_client, gemini, question, context):
+    seed_sales(authenticated_client)
+    gemini[1].return_value.text = (
+        '{"operation":"aggregate","metric":"revenue","language":"en","year":2025,"month":2}'
+    )
+    response = authenticated_client.post("/ai/ask", json={"question": question, "context": context})
+    assert response.status_code == 200
+    assert response.json()["analysis"]["outcome"] == "supported"
+    assert response.json()["analysis"]["rows"] == [{"revenue": "50.00"}]
     gemini[1].assert_called_once()
+
+
+@pytest.mark.parametrize("extra_fields", [
+    {"top_n": 3, "sort": "asc", "group_by": "product"},
+    {"metric": "profit", "year": 2025},
+])
+def test_invalid_non_executable_profit_plan_becomes_missing_data(
+    authenticated_client, gemini, monkeypatch, extra_fields,
+):
+    gemini[1].return_value.text = json.dumps({
+        "operation": "unsupported", "reason": "net_profit", "language": "en", **extra_fields,
+    })
+    engine = Mock(side_effect=AssertionError("The database must not be used"))
+    monkeypatch.setattr(database, "get_engine", engine)
+    response = authenticated_client.post("/ai/ask", json={
+        "question": "Rank products by what we keep after paying suppliers.",
+    })
+    assert response.status_code == 200
+    result = response.json()["analysis"]
+    assert result["outcome"] == "missing_data"
+    assert result["rows"] == []
+    assert "top_n" not in result["plan"]
+    assert "metric" not in result["plan"]
+    gemini[1].assert_called_once()
+    engine.assert_not_called()
 
 
 @pytest.mark.parametrize(

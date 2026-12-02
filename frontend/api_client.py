@@ -70,6 +70,8 @@ class AnalystResult(TypedDict):
     truncated: bool
     outcome: NotRequired[str]
     comparison: NotRequired[Mapping[str, object]]
+    changes: NotRequired[Mapping[str, Mapping[str, object]]]
+    anomaly_status: NotRequired[str]
 
 
 class AnalystReply(TypedDict):

@@ -2,6 +2,7 @@
 
 from collections.abc import Mapping, Sequence
 from decimal import Decimal
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -9,7 +10,7 @@ import pandas as pd
 import streamlit as st
 
 from localization import (
-    DEFAULT_LANGUAGE, Language, format_currency, format_month, format_number,
+    DEFAULT_LANGUAGE, MEASURE_UNITS, Language, format_currency, format_month, format_number,
     format_percent, format_period, localize_label, translate,
 )
 
@@ -59,7 +60,8 @@ def metric_card(
 
 
 def localized_table(
-    rows: Sequence[Mapping[str, object]], language: Language, **options: Any,
+    rows: Sequence[Mapping[str, object]], language: Language, *,
+    units: Mapping[str, str] | None = None, **options: Any,
 ) -> None:
     """Give Streamlit numeric cells for sorting and separately formatted display values."""
     frame = pd.DataFrame(rows)
@@ -70,18 +72,16 @@ def localized_table(
             frame[column] = [localize_label(column, value, language) for value in frame[column]]
     if "month" in columns:
         formats["month"] = lambda value: format_month(value, language)
-    if "period" in columns:
-        formats["period"] = lambda value: format_period(value, language)
-    currencies = ("revenue", "total_revenue", "unit_price", "average_order_value")
-    for column in (*currencies, "percentage_share", "units_sold", "quantity", "order_count"):
-        if column in columns:
-            frame[column] = frame[column].map(lambda value: Decimal(str(value)))
-    for column in currencies:
-        if column in columns:
-            formats[column] = lambda value: format_currency(value, language)
-    for column in ("row_number", "units_sold", "quantity", "order_count"):
-        if column in columns:
-            formats[column] = lambda value: format_number(value, language)
-    if "percentage_share" in columns:
-        formats["percentage_share"] = lambda value: format_percent(value, language)
-    st.dataframe(frame.style.format(formats), hide_index=True, **options)
+    for column in columns & {"period", "quarter", "half_year", "day"}:
+        formats[column] = lambda value: format_period(value, language)
+    numeric_units = {
+        **MEASURE_UNITS, "total_revenue": "money", "unit_price": "money",
+        "percentage_share": "percent", "quantity": "count", **(units or {}),
+    }
+    formatters = {"money": format_currency, "count": format_number, "percent": format_percent}
+    for column in columns & numeric_units.keys():
+        frame[column] = frame[column].map(lambda value: Decimal(str(value)) if pd.notna(value) else None)
+        formats[column] = partial(formatters[numeric_units[column]], language=language)
+    if "row_number" in columns:
+        formats["row_number"] = lambda value: format_number(value, language)
+    st.dataframe(frame.style.format(formats, na_rep=""), hide_index=True, **options)

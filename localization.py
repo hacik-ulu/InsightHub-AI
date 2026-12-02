@@ -5,6 +5,8 @@ from collections.abc import Mapping, Sequence
 from decimal import ROUND_HALF_UP, Decimal, localcontext
 from typing import Literal
 
+from backend.sales_semantics import MEASURES
+
 Language = Literal["en", "tr"]
 Number = int | float | str | Decimal
 DEFAULT_LANGUAGE: Language = "en"
@@ -12,6 +14,27 @@ LANGUAGE_OPTIONS: dict[Language, str] = {"en": "English (EN)", "tr": "Türkçe (
 
 # English text is also the lookup key for existing API error details.
 _TURKISH = {
+    "Distinct products": "Farklı ürün sayısı",
+    "Minimum order value": "En düşük sipariş tutarı",
+    "Maximum order value": "En yüksek sipariş tutarı",
+    "Average selling price": "Ortalama satış fiyatı",
+    "Minimum selling price": "En düşük satış fiyatı",
+    "Maximum selling price": "En yüksek satış fiyatı",
+    "Revenue share": "Ciro payı",
+    "Units sold share": "Satış adedi payı",
+    "Day": "Gün",
+    "Quarter": "Çeyrek",
+    "Half-year": "Yarıyıl",
+    "Unusual change": "Olağan dışı değişim",
+    "First period: {first}. Last period: {last}.": "İlk dönem: {first}. Son dönem: {last}.",
+    "{metric}: {change} compared with the baseline period or group.": "{metric}: İlk döneme veya gruba göre fark {change}.",
+    "{count} observed periods showed an unusual change in {metric}.": "{count} dönemde {metric} için olağan dışı değişim görüldü.",
+    "No unusual change was flagged in {metric} over the periods shown.": "Gösterilen dönemlerde {metric} için olağan dışı değişim işaretlenmedi.",
+    "There are too few adjacent periods to assess unusual changes.": "Olağan dışı değişimleri değerlendirmek için yeterli ardışık dönem yok.",
+    "The observed changes have zero median absolute deviation, so no outlier score was calculated.":
+        "Gözlenen değişimlerin medyan mutlak sapması sıfır olduğu için aykırı değer puanı hesaplanmadı.",
+    "I could not prepare this analysis. Try specifying the measures, grouping, and dates.":
+        "Bu analizi hazırlayamadım. Ölçüleri, gruplamayı ve tarihleri belirtip tekrar deneyebilirsiniz.",
     "New Chat": "Yeni Sohbet",
     "What policy would you like to ask about?": "Hangi politika hakkında soru sormak istersiniz?",
     "Which policy, product, or procedure are you referring to?":
@@ -169,6 +192,10 @@ _TURKISH = {
         "Hangi iki grubu veya dönemi karşılaştırmamı istersiniz?",
     "I cannot calculate net profit because sales data does not include costs and expenses. I can analyze total revenue.":
         "Mevcut satış verilerinde maliyet ve gider bilgileri bulunmadığından net kârı hesaplayamıyorum. Ancak toplam cironuzu analiz edebilirim.",
+    ("Sales data does not include costs and expenses. I cannot calculate profit or profit margin, or report product cost. "
+     "I can rank products by revenue or units sold."):
+        ("Satış verilerinde maliyet ve gider bilgileri yok. Bu yüzden kârı, kâr marjını veya ürün maliyetini hesaplayamıyorum. "
+         "Ürünleri ciroya veya satış adedine göre sıralayabilirim."),
     "The data needed for this analysis is unavailable.": "Bu analiz için gereken veriler mevcut değil.",
     "Sales forecasting is not supported. I can analyze past sales and monthly changes.":
         "Satış tahmini şu anda desteklenmiyor. Geçmiş satış performansını ve aylık değişimleri analiz edebilirim.",
@@ -192,13 +219,16 @@ _TURKISH = {
 }
 
 COLUMN_LABELS = {
+    **{name: measure.label for name, measure in MEASURES.items()},
     "order_id": "Order ID", "order_date": "Order date", "product_name": "Product",
     "category": "Category", "region": "Region", "quantity": "Units",
     "unit_price": "Unit price", "units_sold": "Units Sold", "revenue": "Revenue",
     "month": "Month", "total_revenue": "Total Revenue", "percentage_share": "Share (%)",
     "year": "Year", "period": "Period", "order_count": "Order Count",
     "average_order_value": "Average Order Value",
+    "day": "Day", "quarter": "Quarter", "half_year": "Half-year", "anomaly_change": "Unusual change",
 }
+MEASURE_UNITS = {name: measure.unit for name, measure in MEASURES.items()}
 
 PLOTLY_TURKISH = {
     "Download plot as a PNG": "Grafiği PNG olarak indir",
@@ -240,14 +270,17 @@ _INTENT_MESSAGES = {
     "metric_required": "Which metric should I use: revenue, units sold, order count, or average order value?",
     "period_required": "Which month, year, or date range should I analyze?",
     "comparison_targets_required": "Which two groups or periods would you like to compare?",
-    "net_profit": "I cannot calculate net profit because sales data does not include costs and expenses. I can analyze total revenue.",
+    "net_profit": (
+        "Sales data does not include costs and expenses. I cannot calculate profit or profit margin, or report product cost. "
+        "I can rank products by revenue or units sold."
+    ),
     "forecast": "Sales forecasting is not supported. I can analyze past sales and monthly changes.",
     "invalid_parameters": "The requested limits or dates are invalid. Use a valid date range and request between 1 and 20 ranked results.",
 }
 _DEFAULT_INTENT = "This question is not supported. Ask about revenue, best-selling products, or sales trends."
 _LEGACY_DETAILS = {
     "Satış verilerinde maliyet ve gider bilgileri bulunmadığından net kârı hesaplayamıyorum. Toplam ciroyu analiz edebilirim.":
-        _INTENT_MESSAGES["net_profit"],
+        "I cannot calculate net profit because sales data does not include costs and expenses. I can analyze total revenue.",
 }
 ANALYSIS_SEPARATOR = "\n\n"
 _SUMMARY_METRIC = {
@@ -356,6 +389,11 @@ def lookup_labels(field: str, value: str) -> tuple[str, ...]:
     return tuple(dict.fromkeys((value, canonical, translated)))
 
 
+def known_labels(field: str) -> tuple[str, ...]:
+    """Return canonical names that have known display aliases."""
+    return tuple(_SALES_LABELS.get(field, {}))
+
+
 def distinct_labels(field: str, values: list[str], language: Language) -> list[str]:
     """Keep different source groups distinct even when their translations collide."""
     labels = [localize_label(field, value, language) for value in values]
@@ -399,6 +437,16 @@ def format_period(value: str, language: Language) -> str:
     if "/" in value:
         start, end = value.split("/", 1)
         return translate("{start} to {end}", language, start=start, end=end)
+    if value.startswith(("quarter:", "half_year:")):
+        kind, number = value.split(":")
+        title = translate("Quarter" if kind == "quarter" else "Half-year", language)
+        return f"{title} {number}"
+    if "-Q" in value or "-H" in value:
+        year, suffix = value.split("-")
+        title = translate("Quarter" if suffix[0] == "Q" else "Half-year", language)
+        return f"{title} {suffix[1:]} · {year}"
+    if value.count("-") == 2:
+        return value
     return format_month(value, language) if "-" in value else value
 
 
@@ -408,15 +456,15 @@ def intent_message(reason: object, language: Language) -> str:
 
 
 def _display_metric(value: str, metric: str, language: Language) -> str:
-    if metric in {"revenue", "average_order_value"}:
+    if MEASURE_UNITS.get(metric) == "money":
         return format_currency(value, language)
-    if metric == "revenue_share":
+    if MEASURE_UNITS.get(metric) == "percent":
         return format_percent(value, language)
     return format_number(value, language)
 
 
 def _display_group(field: str, value: str, language: Language) -> str:
-    if field in {"month", "period"}:
+    if field in {"month", "period", "quarter", "half_year", "day", "year"}:
         return format_period(value, language)
     return localize_label(field, value, language)
 
@@ -433,6 +481,11 @@ def _with_scope(answer: str, plan: Mapping[str, object], language: Language) -> 
         scope.append(format_period(f"{plan['start_date']}/{plan['end_date']}", language))
     elif isinstance(month, int):
         period = f"{year:04d}-{month:02d}" if isinstance(year, int) else f"month:{month}"
+        scope.append(format_period(period, language))
+    elif isinstance(plan.get("quarter") or plan.get("half_year"), int):
+        quarter = plan.get("quarter")
+        kind, prefix, value = ("quarter", "Q", quarter) if quarter else ("half_year", "H", plan["half_year"])
+        period = f"{year:04d}-{prefix}{value}" if isinstance(year, int) else f"{kind}:{value}"
         scope.append(format_period(period, language))
     elif isinstance(year, int):
         scope.append(str(year))
@@ -489,12 +542,74 @@ def _comparison_answer(
     return _summary(key, language, metric, higher=higher, lower=lower, amount=amount)
 
 
+def _semantic_answer(
+    plan: Mapping[str, object], rows: Sequence[Mapping[str, str]], language: Language,
+    changes: Mapping[str, Mapping[str, object]] | None, anomaly_status: str | None,
+) -> str:
+    if not rows:
+        return translate("No matching sales records were found.", language)
+    spec = plan.get("semantic")
+    if not isinstance(spec, Mapping):
+        return translate("No matching sales records were found.", language)
+    measures = spec["measures"]
+
+    def describe(row: Mapping[str, str]) -> str:
+        labels = [_display_group(key, value, language) for key, value in row.items()
+                  if key not in MEASURE_UNITS and key != "anomaly_change"]
+        values = [f"{translate(COLUMN_LABELS[key], language)} { _display_metric(row[key], key, language)}"
+                  for key in measures if key in row]
+        return " · ".join((*labels, *values))
+
+    if changes:
+        missing = next((entry.get("missing") for entry in changes.values() if entry.get("missing")), None)
+        if isinstance(missing, list):
+            names = ", ".join(_display_group(next(iter(rows[0])), str(value), language) for value in missing)
+            return translate("There are no sales records for {names} to complete the comparison.", language, names=names)
+        findings = []
+        for name, change in changes.items():
+            difference = change.get("difference")
+            if isinstance(difference, str):
+                amount = _display_metric(difference, name, language)
+                percent = change.get("percentage_change")
+                if isinstance(percent, str):
+                    amount += f" ({format_percent(percent, language)})"
+                findings.append(translate(
+                    "{metric}: {change} compared with the baseline period or group.", language,
+                    metric=translate(COLUMN_LABELS[name], language), change=amount,
+                ))
+        return _with_scope(" ".join(findings), plan, language)
+    if anomaly_status:
+        if anomaly_status == "insufficient_history":
+            return translate("There are too few adjacent periods to assess unusual changes.", language)
+        if anomaly_status == "zero_dispersion":
+            return translate(
+                "The observed changes have zero median absolute deviation, so no outlier score was calculated.", language,
+            )
+        count = sum("anomaly_change" in row for row in rows)
+        return translate(
+            "{count} observed periods showed an unusual change in {metric}." if count else
+            "No unusual change was flagged in {metric} over the periods shown.", language,
+            count=str(count), metric=translate(COLUMN_LABELS[spec["anomaly_measure"]], language),
+        )
+    chronological = not spec.get("order_by") and any(
+        dimension in {"day", "month", "quarter", "half_year", "year"} for dimension in spec.get("dimensions", [])
+    )
+    answer = (
+        translate("First period: {first}. Last period: {last}.", language, first=describe(rows[0]), last=describe(rows[-1]))
+        if chronological and len(rows) > 1 else describe(rows[0])
+    )
+    return _with_scope(answer, plan, language)
+
+
 def format_analysis_answer(
     plan: Mapping[str, object], rows: Sequence[Mapping[str, str]], language: Language,
     *, outcome: str | None = None, comparison: Mapping[str, object] | None = None,
+    changes: Mapping[str, Mapping[str, object]] | None = None, anomaly_status: str | None = None,
 ) -> str:
     """Describe a computed analysis in the requested display language."""
     operation = plan["operation"]
+    if operation == "semantic":
+        return _semantic_answer(plan, rows, language, changes, anomaly_status)
     if operation in {"clarify", "unsupported"}:
         return intent_message(plan.get("reason"), language)
     if not rows and comparison is None:

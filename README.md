@@ -159,6 +159,16 @@ existing structured planning call. Knowledge Assistant rewrites likely follow-up
 before retrieval and still assembles answers exclusively from verified stored
 excerpts. Ambiguous references may require clarification.
 
+### Semantic sales analytics
+
+The analyst can combine catalog measures with several dimensions, ordered
+rankings, numeric and calendar filters, period and group comparisons, trends,
+contribution percentages, and unusual period changes. Example requests include
+`Show quarterly revenue and units by region in 2025` and
+`2025 ilk ve ikinci çeyreği ciro ve sipariş adediyle karşılaştır`.
+See [sales semantic analytics](docs/semantic-analytics.md) for the plan rules
+and evaluation fixture.
+
 ## Knowledge Assistant
 
 Set `DATABASE_URL` and `GEMINI_API_KEY` in the backend environment or local
