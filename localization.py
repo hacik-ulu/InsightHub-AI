@@ -12,6 +12,16 @@ LANGUAGE_OPTIONS: dict[Language, str] = {"en": "English (EN)", "tr": "Türkçe (
 
 # English text is also the lookup key for existing API error details.
 _TURKISH = {
+    "Knowledge Assistant": "Bilgi Asistanı",
+    "Ask about returns, sales targets, or inventory procedures.":
+        "İade, satış hedefleri veya envanter prosedürleri hakkında soru sorun.",
+    "Policy question": "Politika sorusu",
+    "Ask Knowledge Assistant": "Bilgi Asistanına Sor",
+    "Searching policy documents…": "Politika dokümanları aranıyor…",
+    "Source documents": "Kaynak dokümanlar",
+    "The policy documents do not contain enough information to answer this question.":
+        "Politika dokümanlarında bu soruyu yanıtlamak için yeterli bilgi bulunmuyor.",
+    "The Knowledge Assistant is temporarily unavailable.": "Bilgi Asistanı geçici olarak kullanılamıyor.",
     "Language": "Dil",
     "Business Intelligence": "İş Zekâsı",
     "Workspace": "Çalışma Alanı",

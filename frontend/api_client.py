@@ -73,6 +73,22 @@ class AnalystReply(TypedDict):
     additional_analyses: NotRequired[list[AnalystResult]]
 
 
+class KnowledgeSource(TypedDict):
+    document: str
+    title: str
+    excerpt: str
+
+
+class KnowledgeReply(TypedDict):
+    status: Literal["answered", "insufficient_information"]
+    answer: str
+    sources: list[KnowledgeSource]
+
+
+class KnowledgeRequestError(Exception):
+    """A Knowledge Assistant failure safe to display."""
+
+
 def _is_production() -> bool:
     return os.getenv("APP_ENV", "").strip().lower() == "production"
 
@@ -272,3 +288,49 @@ def ask_sales_question(question: str, language: Language | None = None) -> Analy
         ):
             return cast(AnalystReply, payload)
     raise AnalystRequestError(translate("The backend returned an unexpected answer.", display_language))
+
+
+def ask_knowledge_question(question: str, language: Language) -> KnowledgeReply:
+    """Submit a policy question through the authenticated backend."""
+    unavailable = translate("The Knowledge Assistant is temporarily unavailable.", language)
+    try:
+        response = requests.post(
+            f"{_api_base_url()}/knowledge/ask",
+            json={"question": question, "language": language},
+            headers=_app_access_headers(),
+            timeout=ASK_TIMEOUT_SECONDS,
+            allow_redirects=False,
+        )
+        if response.status_code == 401:
+            raise KnowledgeRequestError(translate(
+                "API access was denied. Check the application configuration.", language,
+            ))
+        if response.status_code == 429:
+            seconds = response.headers.get("Retry-After", "")
+            if seconds.isascii() and seconds.isdecimal() and len(seconds) <= 6:
+                raise KnowledgeRequestError(translate(
+                    "Too many AI requests. Try again in {seconds} seconds.", language,
+                    seconds=format_number(seconds, language),
+                ))
+            raise KnowledgeRequestError(translate("Too many AI requests. Try again shortly.", language))
+        if response.status_code != 200:
+            raise KnowledgeRequestError(unavailable)
+        payload = response.json()
+    except APIConfigurationError as error:
+        raise KnowledgeRequestError(translate(str(error), language)) from None
+    except requests.RequestException:
+        raise KnowledgeRequestError(_with_cold_start_hint(unavailable, language)) from None
+
+    if (
+        isinstance(payload, dict)
+        and payload.get("status") in ("answered", "insufficient_information")
+        and isinstance(payload.get("answer"), str)
+        and isinstance(payload.get("sources"), list)
+        and all(
+            isinstance(source, dict)
+            and all(isinstance(source.get(field), str) for field in ("document", "title", "excerpt"))
+            for source in payload["sources"]
+        )
+    ):
+        return cast(KnowledgeReply, payload)
+    raise KnowledgeRequestError(translate("The backend returned an unexpected answer.", language))

@@ -51,7 +51,8 @@
     background: #F7F9FC;
 }
 
-:is(.st-key-heading-sales, .st-key-heading-quality, .st-key-heading-analyst) {
+:is(.st-key-heading-sales, .st-key-heading-quality, .st-key-heading-analyst,
+    .st-key-heading-knowledge) {
     padding: 1.05rem 1.2rem;
     border: 1px solid #E2E9F2;
     border-radius: .9rem;
@@ -63,7 +64,8 @@
     border-color: #173774;
 }
 
-:is(.st-key-heading-sales, .st-key-heading-quality, .st-key-heading-analyst) h3 {
+:is(.st-key-heading-sales, .st-key-heading-quality, .st-key-heading-analyst,
+    .st-key-heading-knowledge) h3 {
     font-size: clamp(1.5rem, 3vw, 2.15rem);
     line-height: 1.12;
     letter-spacing: -.04em;
@@ -74,7 +76,8 @@
 
 :is([class*="st-key-metric-"], [class*="st-key-chart-"],
     .st-key-quality-upload, .st-key-quality-tables,
-    .st-key-analyst-question, .st-key-analyst-answer) {
+    .st-key-analyst-question, .st-key-analyst-answer,
+    .st-key-knowledge-question, .st-key-knowledge-answer) {
     background: #FFF;
     border-color: #E2E9F2;
     box-shadow: 0 1px 3px rgb(20 33 61 / 5%);
@@ -99,7 +102,8 @@
 
 @media (max-width: 640px) {
     [data-testid="stMainBlockContainer"] { padding-top: 3rem; }
-    :is(.st-key-heading-sales, .st-key-heading-quality, .st-key-heading-analyst) {
+    :is(.st-key-heading-sales, .st-key-heading-quality, .st-key-heading-analyst,
+        .st-key-heading-knowledge) {
         padding: .85rem;
     }
     [class*="st-key-metric-"] { min-height: 0; }

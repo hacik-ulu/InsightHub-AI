@@ -7,6 +7,7 @@ import streamlit as st
 from frontend.ai_analyst import render_ai_analyst
 from frontend.api_client import is_backend_online
 from frontend.data_quality import render_data_quality
+from frontend.knowledge import render_knowledge
 from frontend.sales_analytics import render_sales_analytics
 from frontend.ui import LANGUAGE_KEY, current_language, load_workspace_styles, sidebar_brand
 from localization import LANGUAGE_OPTIONS, translate
@@ -40,6 +41,12 @@ def main() -> None:
             title=translate("AI Data Analyst", language),
             icon=":material/auto_awesome:",
             url_path="ai-data-analyst",
+        ),
+        st.Page(
+            render_knowledge,
+            title=translate("Knowledge Assistant", language),
+            icon=":material/menu_book:",
+            url_path="knowledge-assistant",
         ),
     ]
     selected_page = st.navigation(pages, position="hidden")

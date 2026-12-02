@@ -5,6 +5,7 @@ InsightHub AI is a business intelligence workspace for retail and e-commerce sal
 - **Data Quality** shows record counts, a quality score, row-level validation errors, and up to five cleaned records.
 - **Sales Analytics** reuses the most recent analysis in the current Streamlit session. It shows total revenue, orders, units sold, average order value, and interactive charts by month, category, region, and top product. All sales metrics use the full cleaned dataset and monetary values use TRY.
 - The sidebar shows the API connection status. **AI Data Analyst** answers Turkish and English questions about sales saved in PostgreSQL.
+- **Knowledge Assistant** answers policy questions with excerpts from three synthetic Northstar Retail documents in English and Turkish.
 
 ## Project structure
 
@@ -141,6 +142,54 @@ Questions are limited to 500 characters and grouped results to 50 rows.
 window**. The API rejects excess requests before contacting Gemini with HTTP
 `429` and `Retry-After` in seconds. Streamlit makes server-side requests, so
 users whose requests share a Streamlit egress IP share this limit.
+
+## Knowledge Assistant
+
+Set `DATABASE_URL` and `GEMINI_API_KEY` in the backend environment or local
+`.env`. Use the same server-side `APP_ACCESS_KEY` in FastAPI and Streamlit.
+Run the following from the project root to prepare each target database:
+
+```powershell
+.\.venv\Scripts\python.exe -m backend.knowledge_ingest --schema-only
+.\.venv\Scripts\python.exe -m backend.knowledge_ingest
+```
+
+The full ingestion command also initializes the schema. It enables pgvector
+and creates `knowledge_documents` and `knowledge_chunks`. It reads the three
+bilingual Markdown policies in `sample_data/knowledge/` and deterministically
+splits them by language and policy paragraph. Each ingestion transaction checks
+the filename, SHA-256 content hash, and embedding model before calling Gemini.
+An unchanged document is skipped. A revised policy under the same filename
+replaces its previous chunks atomically.
+
+In Streamlit, select **Knowledge Assistant** and choose the answer language in
+the sidebar. Server-side clients can also send the following JSON to
+`POST /knowledge/ask` with the `X-App-Key` header:
+
+```json
+{"question": "How often are high-turnover items counted?", "language": "en"}
+```
+
+The API embeds the question with Gemini Embedding 2
+(`gemini-embedding-2`, 768 dimensions) and searches PostgreSQL by cosine
+similarity. Gemini sees the question and the best matching passages in the
+requested language. It returns passage IDs under a constrained schema.
+The API verifies the IDs and assembles the answer exclusively from stored
+excerpts. It returns `answered` with source titles, filenames, and excerpts
+or `insufficient_information` with no sources. The default language is
+English. The API shares the AI Data Analyst rate limit and accepts questions
+of up to 500 characters.
+
+| Optional backend setting | Default | Purpose |
+| --- | --- | --- |
+| `KNOWLEDGE_GENERATION_MODEL` | `gemini-3.5-flash-lite` | Selects passages for the answer. |
+| `KNOWLEDGE_MIN_SIMILARITY` | `0.45` | Minimum cosine similarity, from 0 to 1. |
+| `KNOWLEDGE_TOP_K` | `6` | Maximum passages sent to Gemini, from 1 to 12. |
+
+The synthetic policies cover returns and refunds, sales targets and performance,
+and inventory procedures. Answers quote the source language verbatim.
+Passage selection can still miss a relevant policy or select a related but
+incomplete excerpt. Keep private information out of questions.
 
 ## Deploy to Render and Streamlit Community Cloud
 
