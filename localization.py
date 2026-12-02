@@ -12,6 +12,10 @@ LANGUAGE_OPTIONS: dict[Language, str] = {"en": "English (EN)", "tr": "Türkçe (
 
 # English text is also the lookup key for existing API error details.
 _TURKISH = {
+    "New Chat": "Yeni Sohbet",
+    "What policy would you like to ask about?": "Hangi politika hakkında soru sormak istersiniz?",
+    "Which policy, product, or procedure are you referring to?":
+        "Hangi politika, ürün veya prosedürü kastettiğinizi belirtir misiniz?",
     "Knowledge Assistant": "Bilgi Asistanı",
     "Ask about returns, sales targets, or inventory procedures.":
         "İade, satış hedefleri veya envanter prosedürleri hakkında soru sorun.",

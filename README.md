@@ -143,6 +143,22 @@ window**. The API rejects excess requests before contacting Gemini with HTTP
 `429` and `Retry-After` in seconds. Streamlit makes server-side requests, so
 users whose requests share a Streamlit egress IP share this limit.
 
+### Assistant conversations
+
+Each assistant keeps its own transcript in the current Streamlit session, up to
+30 turns. **New Chat** clears the current assistant's transcript and draft.
+Refreshing into a new session starts a new conversation. Stored policy excerpts
+retain their original language when the display language changes.
+
+Both question endpoints accept an optional `context` array. Include up to four
+earlier user questions, in chronological order, with at most 500 characters per
+question and 1,600 characters in total. Clients can continue sending only
+`question` and the optional `language`. Streamlit keeps assistant replies and
+evidence out of this request context. The analyst uses the context in its
+existing structured planning call. Knowledge Assistant rewrites likely follow-ups
+before retrieval and still assembles answers exclusively from verified stored
+excerpts. Ambiguous references may require clarification.
+
 ## Knowledge Assistant
 
 Set `DATABASE_URL` and `GEMINI_API_KEY` in the backend environment or local

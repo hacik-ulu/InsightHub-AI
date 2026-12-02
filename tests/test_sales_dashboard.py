@@ -7,7 +7,6 @@ from unittest.mock import Mock
 
 import pytest
 import pyarrow as pa
-import requests
 from fastapi.testclient import TestClient
 from streamlit.testing.v1 import AppTest
 
@@ -21,14 +20,14 @@ SAMPLE_DATA = ROOT / "sample_data"
 def dashboard(monkeypatch: pytest.MonkeyPatch) -> Iterator[tuple[AppTest, Mock]]:
     with TestClient(app) as backend:
         monkeypatch.setattr(
-            requests, "get", lambda *_args, **_kwargs: backend.get("/health")
+            "requests.get", lambda *_args, **_kwargs: backend.get("/health")
         )
         post = Mock(
             side_effect=lambda _url, **kwargs: backend.post(
                 "/upload", files=kwargs["files"], headers=kwargs["headers"],
             )
         )
-        monkeypatch.setattr(requests, "post", post)
+        monkeypatch.setattr("requests.post", post)
         ui = AppTest.from_file(str(ROOT / "frontend" / "app.py")).run()
         assert not ui.exception
         yield ui, post
@@ -165,8 +164,8 @@ def test_workspace_language_persists_and_localizes_existing_report(
 
     open_page(ui, "Yapay Zekâ Veri Analisti")
     assert ui.sidebar.selectbox[0].value == "tr"
-    assert ui.text_area[0].label == "Satış sorusu"
-    assert "En çok ciro yapan ilk 3 kategori hangileri?" in [item.value for item in ui.text]
+    assert ui.chat_input[0].proto.placeholder == "Toplam ciro ne kadardı?"
+    assert "En çok ciro yapan ilk 3 kategori hangileri?" in [button.label for button in ui.expander[0].button]
     open_page(ui, "Veri Kalitesi")
     assert ui.sidebar.selectbox[0].value == "tr"
     post.assert_called_once()

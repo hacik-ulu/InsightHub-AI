@@ -14,6 +14,7 @@ DEFAULT_API_BASE_URL = "http://127.0.0.1:8000"
 HEALTH_TIMEOUT_SECONDS = 2.0
 UPLOAD_TIMEOUT_SECONDS = (2.0, 30.0)
 ASK_TIMEOUT_SECONDS = (2.0, 30.0)
+CONTEXTUAL_KNOWLEDGE_TIMEOUT_SECONDS = (2.0, 40.0)
 
 
 Money = float | str
@@ -45,12 +46,17 @@ class UploadError(Exception):
     """An upload failure with a message suitable for the interface."""
 
 
-class AnalystRequestError(Exception):
-    """An AI Analyst request failure safe to show in the interface."""
+class ChatRequestError(Exception):
+    """An assistant request failure safe to show in the interface."""
 
     def __init__(self, message: str, *, outcome: str | None = None) -> None:
         super().__init__(message)
         self.outcome = outcome
+
+
+class AnalystRequestError(ChatRequestError):
+    """An AI Analyst request failure."""
+
 
 class APIConfigurationError(ValueError):
     """The deployed frontend has no usable backend URL."""
@@ -85,7 +91,7 @@ class KnowledgeReply(TypedDict):
     sources: list[KnowledgeSource]
 
 
-class KnowledgeRequestError(Exception):
+class KnowledgeRequestError(ChatRequestError):
     """A Knowledge Assistant failure safe to display."""
 
 
@@ -209,12 +215,16 @@ def upload_sales_csv(
     raise UploadError(translate("The backend returned an unexpected analysis response.", language))
 
 
-def ask_sales_question(question: str, language: Language | None = None) -> AnalystReply:
+def ask_sales_question(
+    question: str, language: Language | None = None, *, context: list[str] | None = None,
+) -> AnalystReply:
     """Submit a sales question to FastAPI and return its grounded answer."""
     display_language = language or DEFAULT_LANGUAGE
-    body = {"question": question}
+    body: dict[str, str | list[str]] = {"question": question}
     if language is not None:
         body["language"] = language
+    if context:
+        body["context"] = context
     try:
         response = requests.post(
             f"{_api_base_url()}/ai/ask",
@@ -290,15 +300,20 @@ def ask_sales_question(question: str, language: Language | None = None) -> Analy
     raise AnalystRequestError(translate("The backend returned an unexpected answer.", display_language))
 
 
-def ask_knowledge_question(question: str, language: Language) -> KnowledgeReply:
+def ask_knowledge_question(
+    question: str, language: Language, *, context: list[str] | None = None,
+) -> KnowledgeReply:
     """Submit a policy question through the authenticated backend."""
     unavailable = translate("The Knowledge Assistant is temporarily unavailable.", language)
+    body: dict[str, str | list[str]] = {"question": question, "language": language}
+    if context:
+        body["context"] = context
     try:
         response = requests.post(
             f"{_api_base_url()}/knowledge/ask",
-            json={"question": question, "language": language},
+            json=body,
             headers=_app_access_headers(),
-            timeout=ASK_TIMEOUT_SECONDS,
+            timeout=CONTEXTUAL_KNOWLEDGE_TIMEOUT_SECONDS if context else ASK_TIMEOUT_SECONDS,
             allow_redirects=False,
         )
         if response.status_code == 401:
