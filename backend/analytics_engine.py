@@ -204,11 +204,41 @@ def _comparison_query(
         assert target.dimension is not None and target.values is not None
         column = SALES.c[LABEL_COLUMNS[target.dimension]]
         scopes = [[_label_filter(column, target.dimension, [value])] for value in target.values]
+    group_columns = [
+        column for columns_for_group in _group_expressions(SALES, step).values() for column in columns_for_group
+    ]
     cohorts = union_all(*(
-        select(literal(index).label("position"), *columns)
-        .select_from(SALES).where(*filters, *scope)
+        select(literal(index).label("position"), *group_columns, *columns)
+        .select_from(SALES).where(*filters, *scope).group_by(*group_columns)
         for index, scope in enumerate(scopes)
     )).subquery()
+    if group_columns:
+        keys = [cohorts.c[column.key] for column in group_columns]
+        output_columns = ["matched", *step.measures]
+        if "revenue_share" in step.measures:
+            output_columns.append("total_revenue")
+        if "units_share" in step.measures:
+            output_columns.append("total_units")
+        paired = select(
+            *keys, *(
+                func.max(case((cohorts.c.position == index, cohorts.c[name]))).label(f"{name}_{side}")
+                for index, side in enumerate(("baseline", "current"))
+                for name in output_columns
+            ),
+        ).group_by(*keys).subquery()
+        ordering = []
+        for sort in step.order_by:
+            if sort.key in LABEL_COLUMNS:
+                value = paired.c[LABEL_COLUMNS[sort.key]]
+            else:
+                first, last = paired.c[f"{sort.key}_baseline"], paired.c[f"{sort.key}_current"]
+                value = last - first
+                if (target.sort_change or target.change) == "percent" and MEASURES[sort.key].unit != "percent":
+                    value = value / func.nullif(first, 0)
+            ordering.append((value.desc() if sort.direction == "desc" else value.asc()).nulls_last())
+        return select(paired).order_by(*ordering, *(paired.c[key.key] for key in keys)).limit(
+            step.limit or MAX_RESULT_ROWS + 1,
+        )
     return select(cohorts).order_by(cohorts.c.position)
 
 
@@ -266,12 +296,24 @@ def build_evidence(
     evidence = AnalysisEvidence(
         dataset_start=first, dataset_end=last, outside_date_coverage=outside,
     )
+    if step.comparison is not None and step.dimensions:
+        target = step.comparison
+        evidence.comparison_labels = (
+            [_period_label(period) for period in target.periods] if target.periods else
+            [canonical_label(target.dimension, value) for value in target.values or []]
+        )
     if records and step.reference is not None:
         row = records[0]
         if row.get("total_revenue") is not None:
             evidence.denominators["revenue"] = _formatted(_decimal(row["total_revenue"]), "revenue")
         if row.get("total_units") is not None:
             evidence.denominators["units_sold"] = _formatted(_decimal(row["total_units"]), "units_sold")
+        for metric, column in (("revenue", "total_revenue"), ("units_sold", "total_units")):
+            for side in ("baseline", "current"):
+                value = next((record[f"{column}_{side}"] for record in records
+                              if record.get(f"{column}_{side}") is not None), None)
+                if value is not None:
+                    evidence.denominators[f"{metric}_{side}"] = _formatted(_decimal(value), metric)
     return evidence
 
 
@@ -389,6 +431,8 @@ def _semantic_comparison(
 ) -> AnalysisResult:
     target = spec.comparison
     assert target is not None
+    if spec.dimensions:
+        return _grouped_comparison(plan, spec, records)
     if target.periods is not None:
         labels = [_period_label(period) for period in target.periods]
         column = "period"
@@ -415,6 +459,43 @@ def _semantic_comparison(
     return AnalysisResult(
         plan=plan, status="ok" if rows else "no_data", rows=rows, changes=changes,
         outcome=("missing_data" if missing else "supported") if rows else "no_matching_records",
+    )
+
+
+def _grouped_comparison(
+    plan: AnalysisStep, spec: SemanticQuery, records: Sequence[RowMapping],
+) -> AnalysisResult:
+    rows = []
+    for record in records[:MAX_RESULT_ROWS]:
+        row = dict(_dimension_text(record, group) for group in spec.dimensions)
+        for metric in spec.measures:
+            first, last = (record[f"{metric}_{side}"] for side in ("baseline", "current"))
+            if first is not None:
+                row[f"{metric}_baseline"] = _measure_text(first, metric)
+            if last is not None:
+                row[f"{metric}_current"] = _measure_text(last, metric)
+            if first is None or last is None:
+                continue
+            is_share = MEASURES[metric].unit == "percent"
+            change = comparison_summary(
+                _decimal(first), _decimal(last),
+                "order_count" if MEASURES[metric].unit == "count" else metric,
+                include_percent=not is_share and spec.comparison_change != "absolute",
+            )
+            if change.difference is not None and (is_share or spec.comparison_change != "percent"):
+                suffix = "percentage_points" if is_share else "difference"
+                row[f"{metric}_{suffix}"] = change.difference
+            if change.percentage_change is not None:
+                row[f"{metric}_percentage_change"] = change.percentage_change
+        rows.append(row)
+    incomplete = any(
+        record[f"{metric}_{side}"] is None
+        for record in records[:MAX_RESULT_ROWS] for metric in spec.measures for side in ("baseline", "current")
+    )
+    return AnalysisResult(
+        plan=plan, status="ok" if rows else "no_data", rows=rows,
+        outcome="no_matching_records" if not rows else "missing_data" if incomplete else "supported",
+        truncated=len(records) > MAX_RESULT_ROWS,
     )
 
 
@@ -464,10 +545,20 @@ def _detect_changes(
 
 
 def _format_semantic(plan: AnalysisStep, spec: SemanticQuery, records: Sequence[RowMapping]) -> AnalysisResult:
+    if spec.share_selection is not None:
+        row = records[0] if records else None
+        share = _raw_value(row, "revenue_share") if row is not None else None
+        values = {"revenue_share": _formatted(share, "revenue_share")} if share is not None else {}
+        if row is not None and row["revenue"] is not None and "revenue" in spec.measures:
+            values["revenue"] = _measure_text(row["revenue"], "revenue")
+        return AnalysisResult(
+            plan=plan, status="ok" if values else "no_data", rows=[values] if values else [],
+            outcome="supported" if values else "no_matching_records",
+        )
     if spec.comparison is not None:
         return _semantic_comparison(plan, spec, records)
     shown = [record for record in records[:MAX_RESULT_ROWS] if record["matched"]]
-    if spec.order_by is None and any(group in TIME_DIMENSIONS for group in spec.dimensions):
+    if spec.order_by is None and not spec.sort_keys and any(group in TIME_DIMENSIONS for group in spec.dimensions):
         shown.reverse()
     rows = [
         {**dict(_dimension_text(record, group) for group in spec.dimensions), **{

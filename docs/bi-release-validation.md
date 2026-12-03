@@ -1,5 +1,26 @@
 # BI release validation
 
+## P3 follow-up evidence
+
+- P1 received upstream HTTP 504 responses in 9.625 s and 10.844 s. A successful
+  follow-up that used one repair took 11.563 s.
+- P2 read-only PostgreSQL verification matched an independent query across four
+  synthetic groups, including unmatched cohorts, a zero baseline and full
+  denominators of 130 and 240 TRY. The SQL checks did not access sales records.
+- P2 live trials also observed an upstream HTTP 504 (~9.85 s), upstream HTTP
+  503, and HTTP 400 during a retry or repair. P3 reproduced the 400 with a
+  6.5-second SDK timeout. The server rejected the derived deadline. P3 keeps the
+  server deadline at 10 seconds and preserves the shorter local I/O budget.
+- Measure live interpretation separately from transport and SQL correctness.
+  A grouped comparison returned HTTP 200 while omitting the requested top-two
+  limit and sorting by percentage change instead of absolute change. Include
+  limits, ranking basis, date scope and mixed-result completeness in the
+  comparison between models.
+- P3 kept Flash-Lite with LOW thinking. The final ranked intent matched in
+  1.66 s. A second live probe with a reduced local budget reached that budget
+  without HTTP 400. Earlier MINIMAL probes missed the ranking limit or hit
+  HTTP 503, and the Flash candidate hit upstream HTTP 504.
+
 Run the default suite with the project interpreter. It uses SQLite and mocked
 Gemini responses. The PostgreSQL fixture test is skipped by default.
 

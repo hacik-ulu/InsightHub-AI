@@ -119,6 +119,16 @@ class SemanticComparison(BaseModel):
         return self
 
 
+SortKey = Dimension | MeasureName
+
+
+class PlanSort(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    key: SortKey
+    direction: Literal["asc", "desc"]
+
+
 class SemanticQuery(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -126,9 +136,19 @@ class SemanticQuery(BaseModel):
     dimensions: Annotated[list[Dimension], Field(max_length=3)] = Field(default_factory=list)
     numeric_filters: Annotated[list[NumericFilter], Field(max_length=4)] = Field(default_factory=list)
     order_by: SemanticSort | None = None
+    sort_keys: Annotated[list[PlanSort], Field(max_length=7)] = Field(
+        default_factory=list, exclude_if=lambda value: not value,
+    )
+    share_selection: Literal["combined_ranking", "named_region"] | None = Field(
+        default=None, exclude_if=lambda value: value is None,
+    )
+    share_subject: Label | None = Field(default=None, exclude_if=lambda value: value is None)
     limit: Annotated[int, Field(strict=True, ge=1, le=MAX_TOP_N)] | None = None
     comparison: SemanticComparison | None = None
     comparison_change: Literal["absolute", "percent"] | None = Field(
+        default=None, exclude_if=lambda value: value is None,
+    )
+    comparison_sort_change: Literal["absolute", "percent"] | None = Field(
         default=None, exclude_if=lambda value: value is None,
     )
     anomaly_measure: MeasureName | None = None
@@ -141,16 +161,33 @@ class SemanticQuery(BaseModel):
         if time_count > 1:
             raise ValueError("Use a single time grain.")
         has_share = any(MEASURES[name].unit == "percent" for name in self.measures)
-        if has_share and not self.dimensions:
+        if has_share and not self.dimensions and self.share_selection != "named_region":
             raise ValueError("Shares require grouping.")
         if self.order_by and (not self.dimensions or self.order_by.measure not in self.measures):
             raise ValueError("Sort by a selected measure on a grouped query.")
-        if self.limit is not None and not self.order_by:
+        keys = {sort.key for sort in self.sort_keys}
+        if self.sort_keys and (
+            not self.dimensions or len(keys) != len(self.sort_keys)
+            or keys - (set(self.measures) | set(self.dimensions))
+        ):
+            raise ValueError("Sort by distinct selected measures or dimensions.")
+        if self.share_selection is not None and (
+            "revenue_share" not in self.measures or set(self.measures) - {"revenue", "revenue_share"}
+            or self.comparison is not None or self.anomaly_measure is not None
+            or (self.share_selection == "named_region" and (not self.share_subject or self.dimensions))
+            or (self.share_selection == "combined_ranking" and (self.share_subject or self.limit is None))
+        ):
+            raise ValueError("Provide a valid named or ranked revenue share.")
+        if self.share_subject is not None and self.share_selection is None:
+            raise ValueError("A share subject requires a selection.")
+        if self.limit is not None and not (self.order_by or self.sort_keys):
             raise ValueError("A ranking limit requires sorting.")
-        if self.comparison is not None and (self.dimensions or self.anomaly_measure is not None):
-            raise ValueError("Comparison targets replace grouping and anomaly detection.")
+        if self.comparison is not None and (time_count or self.anomaly_measure is not None):
+            raise ValueError("Comparisons may use label groups without anomaly detection.")
         if self.comparison_change is not None and self.comparison is None:
             raise ValueError("A change display requires comparison targets.")
+        if self.comparison_sort_change is not None and (self.comparison is None or not self.dimensions):
+            raise ValueError("A change sort requires grouped comparison targets.")
         if self.anomaly_measure is not None and (
             self.anomaly_measure not in self.measures or MEASURES[self.anomaly_measure].unit == "percent"
             or len(self.dimensions) != 1 or time_count != 1 or self.order_by is not None
@@ -268,14 +305,6 @@ class AnalysisPlan(AnalysisStep):
 
 
 LabelDimension = Literal["category", "product", "region"]
-SortKey = Dimension | MeasureName
-
-
-class PlanSort(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    key: SortKey
-    direction: Literal["asc", "desc"]
 
 
 class ShareReference(BaseModel):
@@ -298,6 +327,9 @@ class PlanComparison(SemanticComparison):
     """Keep targets in baseline-then-current order and describe the requested change."""
 
     change: Literal["absolute", "percent", "both"]
+    sort_change: Literal["absolute", "percent"] | None = Field(
+        default=None, exclude_if=lambda value: value is None,
+    )
 
 
 class CanonicalStep(BaseModel):
@@ -347,6 +379,8 @@ class CanonicalStep(BaseModel):
                 "plan_rule", "Share measures require a denominator reference.", {"field": "reference"},
             )
         if self.reference is not None:
+            if self.reference.selection != "each_group" and measures - {"revenue", "revenue_share"}:
+                raise ValueError("Selected revenue shares support revenue and revenue share.")
             if self.reference.selection == "named_region":
                 if dimensions or share_measures != {"revenue_share"}:
                     raise ValueError("A named region share requires ungrouped revenue share.")
@@ -357,10 +391,16 @@ class CanonicalStep(BaseModel):
             ):
                 raise ValueError("A combined revenue share requires a bounded ranking.")
         if self.comparison is not None:
-            if dimensions or share_measures or self.anomaly_measure is not None:
-                raise ValueError("Comparison targets replace grouping, shares and anomalies.")
+            if (
+                time_dimensions or self.anomaly_measure is not None
+                or (self.reference is not None and self.reference.selection != "each_group")
+                or self.comparison.dimension in dimensions
+            ):
+                raise ValueError("Use independent label groups for cohort comparisons.")
             if self.comparison.periods is not None and self.period != TimeScope():
                 raise ValueError("Comparison periods replace the shared period.")
+            if self.comparison.sort_change and not any(sort.key in measures for sort in self.order_by):
+                raise ValueError("A change sort requires ordering by a measure.")
         if self.anomaly_measure is not None and (
             self.anomaly_measure not in measures or self.anomaly_measure in share_measures
             or len(dimensions) != 1 or not time_dimensions
@@ -413,7 +453,7 @@ class PlanIssue:
     repairable: bool = True
 
 
-def plan_issues(error: ValidationError) -> list[PlanIssue]:
+def plan_issues(error: ValidationError, *, repair_literals: bool = False) -> list[PlanIssue]:
     models = (
         AnalysisPlan, AnalysisSpec, CanonicalPlan, AnalyzeIntent, ClarifyIntent, CanonicalStep,
         PlanSort, ShareReference, PlanComparison, SemanticQuery, SemanticSort, NumericFilter, TimeScope,
@@ -421,6 +461,8 @@ def plan_issues(error: ValidationError) -> list[PlanIssue]:
     fields = {name for model in models for name in model.model_fields} | {
         "analyze", "clarify", "unsupported", "follow_up", "source", "inherit", "choice",
         "options", "step", "label", "category", "product", "region",
+        "action", "queries", "filters", "sort_by", "share", "subject", "alternatives", "changes", "option",
+        "unresolved", "query", "ranking", "by", "then_by",
     }
     issues = []
     for item in error.errors(include_url=False, include_input=False):
@@ -443,7 +485,8 @@ def plan_issues(error: ValidationError) -> list[PlanIssue]:
         else:
             issues.append(PlanIssue(
                 "format", "invalid_plan_format", path,
-                repairable=kind not in {"extra_forbidden", "literal_error", "union_tag_invalid", "json_invalid"},
+                repairable=kind not in {"extra_forbidden", "union_tag_invalid", "json_invalid"}
+                and (kind != "literal_error" or repair_literals),
             ))
     return issues[:4]
 
@@ -469,8 +512,8 @@ def adapt_analysis_step(spec: AnalysisSpec) -> CanonicalStep:
 
     semantic = spec.semantic
     if semantic is not None:
-        order = []
-        if semantic.order_by is not None:
+        order = list(semantic.sort_keys)
+        if not order and semantic.order_by is not None:
             order.append(PlanSort(key=semantic.order_by.measure, direction=semantic.order_by.direction))
         timeline: list[Dimension] = [key for key in semantic.dimensions if key in TIME_DIMENSIONS]
         chronological = bool(timeline) and not order
@@ -478,16 +521,18 @@ def adapt_analysis_step(spec: AnalysisSpec) -> CanonicalStep:
         order.extend(
             PlanSort(key=key, direction="desc" if chronological else "asc")
             for key in (timeline + labels if chronological else semantic.dimensions)
+            if key not in {sort.key for sort in order}
         )
         return CanonicalStep(
             measures=semantic.measures, dimensions=semantic.dimensions, label_filters=filters,
             period=period, numeric_filters=semantic.numeric_filters, limit=semantic.limit,
             order_by=order, reverse_rows=chronological, anomaly_measure=semantic.anomaly_measure,
-            reference=ShareReference(selection="each_group") if any(
+            reference=ShareReference(selection=semantic.share_selection or "each_group", region=semantic.share_subject) if any(
                 MEASURES[name].unit == "percent" for name in semantic.measures
             ) else None,
             comparison=PlanComparison(
-                change=semantic.comparison_change or "both", **semantic.comparison.model_dump(),
+                change=semantic.comparison_change or "both", sort_change=semantic.comparison_sort_change,
+                **semantic.comparison.model_dump(),
             )
             if semantic.comparison is not None else None,
         )
@@ -576,11 +621,7 @@ def project_analysis_steps(plan: CanonicalPlan) -> list[AnalysisStep]:
 
     result = []
     for step in intent.steps:
-        if step.label_grouping != "canonical" or step.reverse_rows or len(step.order_by) > 1:
-            raise ValueError("Use a single measure sort. Group ordering is assigned by the backend.")
         sort = step.order_by[0] if step.order_by else None
-        if sort and sort.key not in step.measures:
-            raise ValueError("Use a selected measure for explicit sorting.")
         result_fields = {
             **step.period.model_dump(),
             "categories": step.label_filters.get("category"),
@@ -589,13 +630,12 @@ def project_analysis_steps(plan: CanonicalPlan) -> list[AnalysisStep]:
             "language": plan.language,
         }
         reference = step.reference
-        if reference and reference.selection != "each_group":
-            if step.numeric_filters or step.measures != ["revenue_share"]:
-                raise ValueError("A named or combined share accepts only revenue share and label filters.")
-            if reference.selection == "combined_ranking" and (
-                len(step.dimensions) != 1 or step.dimensions[0] not in get_args(Group)
-            ):
-                raise ValueError("A combined share uses one product, category, region, month or year.")
+        selected = reference is not None and reference.selection != "each_group"
+        if (
+            selected and not step.numeric_filters and step.measures == ["revenue_share"]
+            and len(step.order_by) <= 1 and len(step.dimensions) <= 1
+            and (not step.dimensions or step.dimensions[0] in get_args(Group))
+        ):
             result.append(AnalysisStep.model_validate({
                 **result_fields, "operation": "percentage_share", "region": reference.region,
                 "group_by": step.dimensions[0] if step.dimensions else None,
@@ -608,9 +648,15 @@ def project_analysis_steps(plan: CanonicalPlan) -> list[AnalysisStep]:
             **result_fields, "operation": "semantic", "semantic": {
                 "measures": step.measures, "dimensions": step.dimensions,
                 "numeric_filters": step.numeric_filters, "limit": step.limit,
-                "order_by": {"measure": sort.key, "direction": sort.direction} if sort else None,
-                "comparison": comparison.model_dump(exclude={"change"}) if comparison else None,
+                "order_by": {"measure": sort.key, "direction": sort.direction}
+                if sort and sort.key in step.measures else None,
+                "sort_keys": [entry.model_dump() for entry in step.order_by]
+                if len(step.order_by) > 1 or (sort and sort.key in step.dimensions) else [],
+                "share_selection": reference.selection if selected else None,
+                "share_subject": reference.region if selected else None,
+                "comparison": comparison.model_dump(exclude={"change", "sort_change"}) if comparison else None,
                 "comparison_change": comparison.change if comparison and comparison.change != "both" else None,
+                "comparison_sort_change": comparison.sort_change if comparison else None,
                 "anomaly_measure": step.anomaly_measure,
             },
         }))
@@ -631,7 +677,10 @@ class AnalysisEvidence(BaseModel):
     dataset_start: date | None = None
     dataset_end: date | None = None
     outside_date_coverage: bool = False
-    denominators: dict[Literal["revenue", "units_sold"], str] = Field(default_factory=dict)
+    denominators: dict[Literal[
+        "revenue", "units_sold", "revenue_baseline", "revenue_current", "units_sold_baseline", "units_sold_current",
+    ], str] = Field(default_factory=dict)
+    comparison_labels: list[str] = Field(default_factory=list, exclude_if=lambda value: not value)
 
 
 class AnalysisResult(BaseModel):

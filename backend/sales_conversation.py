@@ -17,7 +17,7 @@ from localization import Language
 
 from .analytics_engine import find_entity_candidates
 from .analytics_plan import (
-    MAX_ADDITIONAL_ANALYSES, AnalysisPlan, AnalysisResult, AnalyzeIntent, CanonicalPlan, CanonicalStep,
+    MAX_ADDITIONAL_ANALYSES, AnalysisPlan, AnalysisResult, AnalysisStep, AnalyzeIntent, CanonicalPlan, CanonicalStep,
     ClarificationReason, ClarifyIntent, Label, LabelDimension,
 )
 from .deployment import is_production
@@ -130,6 +130,7 @@ class PlannedTurn:
     plan: AnalysisPlan | CanonicalPlan
     continues: bool = False
     pending: PendingClarification | None = None
+    notices: tuple[AnalysisStep, ...] = ()
 
 
 def ranking_choices(step: CanonicalStep, language: Language) -> list[ClarificationOption]:
@@ -335,11 +336,14 @@ def executed_state(steps: list[CanonicalStep], results: list[AnalysisResult]) ->
     references = []
     for step, result in zip(steps, results, strict=True):
         data = step.model_dump(exclude={"reverse_rows", "label_grouping"})
-        data["order_by"] = [sort for sort in data["order_by"] if sort["key"] in MEASURES][:1]
-        if step.reference and step.reference.selection != "each_group":
+        if step.label_grouping == "stored" or step.reverse_rows:
+            data["order_by"] = [sort for sort in data["order_by"] if sort["key"] in MEASURES][:1]
+        if step.label_grouping == "stored" and step.reference and step.reference.selection != "each_group":
             data["measures"] = ["revenue_share"]
-            for sort in data["order_by"]:
-                sort["key"] = "revenue_share"
+            sorts = [sort for sort in data["order_by"] if sort["key"] in MEASURES]
+            if sorts:
+                sorts[0]["key"] = "revenue_share"
+            data["order_by"] = sorts[:1]
         prior.append(CanonicalStep.model_validate(data))
         labels = [
             {dimension: value for dimension, column in LABEL_DIMENSIONS.items()

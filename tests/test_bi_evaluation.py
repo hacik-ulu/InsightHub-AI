@@ -12,7 +12,7 @@ from uuid import uuid4
 import pytest
 from fastapi.testclient import TestClient
 from google.genai.errors import APIError
-from httpx2 import ReadTimeout
+from httpx2 import ConnectError, ConnectTimeout, ReadTimeout
 from pydantic import ValidationError
 from sqlalchemy.dialects import postgresql
 from sqlalchemy.exc import DBAPIError, SQLAlchemyError
@@ -22,6 +22,7 @@ from backend import ai_analyst, database
 from backend import analysis_runtime
 from backend.analytics_engine import build_query
 from backend.analytics_plan import AnalysisPlan
+from frontend.ai_analyst import _display_answer
 
 CASES = json.loads(Path(__file__).with_name("bi_evaluation.json").read_text(encoding="utf-8"))
 CSV = (
@@ -116,7 +117,7 @@ def test_semantic_invalid_composition_gets_one_repair(seeded_client, provider):
     assert response.status_code == 200
     assert response.json()["analysis"]["rows"] == [{"revenue": "2350.00", "units_sold": "53"}]
     assert provider.call_count == 2
-    assert "previous plan was inconsistent" in provider.call_args.kwargs["config"].system_instruction
+    assert "inconsistent fields: semantic" in provider.call_args.kwargs["config"].system_instruction
 
 
 def test_second_invalid_semantic_plan_does_not_execute(authenticated_client, provider, monkeypatch):
@@ -636,6 +637,11 @@ def test_plan_validation_reports_safe_stage_path_and_repair_count(
 
 @pytest.mark.parametrize(("exception", "status", "code"), [
     (ReadTimeout("provider-secret"), 504, "provider_timeout"),
+    (ConnectTimeout("provider-secret"), 504, "provider_connect_timeout"),
+    (APIError(504, {"error": {"message": "provider-secret"}}), 504, "provider_upstream_timeout"),
+    (APIError(400, {"error": {"message": "Too many states provider-secret"}}), 502, "provider_schema_limit"),
+    (APIError(400, {"error": {"message": "provider-secret"}}), 502, "provider_invalid_request"),
+    (APIError(403, {"error": {"message": "provider-secret"}}), 502, "provider_access_denied"),
     (APIError(429, {"error": {"message": "provider-secret"}}), 503, "provider_quota"),
 ])
 def test_provider_failures_have_distinct_codes_and_no_retry(authenticated_client, provider, exception, status, code):
@@ -645,6 +651,114 @@ def test_provider_failures_have_distinct_codes_and_no_retry(authenticated_client
     assert response.headers["X-Analysis-Code"] == code
     assert "provider-secret" not in response.text
     provider.assert_called_once()
+
+
+@pytest.mark.parametrize(("failure", "code", "exception"), [
+    (APIError(503, {"error": {"message": "provider-secret"}}), "provider_unavailable", "APIError"),
+    (ConnectError("provider-secret"), "provider_connect_error", "ConnectError"),
+])
+def test_retry_recovers_once_and_preserves_safe_diagnostics(seeded_client, provider, caplog, failure, code, exception):
+    provider.side_effect = [failure, SimpleNamespace(
+        text=json.dumps(_native_plan("en", {"measures": ["revenue"]})),
+        usage_metadata=SimpleNamespace(prompt_token_count=20, candidates_token_count=10, thoughts_token_count=2),
+        candidates=[SimpleNamespace(finish_reason="STOP")],
+    )]
+    with caplog.at_level(logging.INFO, logger=analysis_runtime.logger.name):
+        reply = seeded_client.post("/ai/ask", json={"question": "Revenue? private-question-marker"})
+    assert reply.status_code == 200
+    assert reply.json()["analysis"]["rows"] == [{"revenue": "2360.00"}]
+    assert "retry;dur=" in reply.headers["Server-Timing"]
+    request_id = reply.headers["X-Analysis-Request-ID"]
+    assert caplog.text.count(f"request_id={request_id}") == 3
+    assert f"code={code}" in caplog.text and f"exception={exception}" in caplog.text
+    if isinstance(failure, APIError):
+        assert "upstream_status=503" in caplog.text
+    assert "finish=STOP" in caplog.text and "input_tokens=20 output_tokens=10 thought_tokens=2" in caplog.text
+    assert "provider-secret" not in caplog.text and "private-question-marker" not in caplog.text
+    assert provider.call_count == 2
+    assert all(call.kwargs["config"].http_options.retry_options.attempts == 1 for call in provider.call_args_list)
+
+
+def test_short_retry_separates_client_budget_from_provider_deadline(seeded_client, provider, monkeypatch):
+    clock = [100.0]
+    monkeypatch.setattr("backend.analysis_runtime.monotonic", lambda: clock[0])
+    monkeypatch.setattr("backend.ai_analyst.sleep", lambda seconds: clock.__setitem__(0, clock[0] + seconds))
+
+    def unavailable_then_ok(**kwargs):
+        if provider.call_count == 1:
+            clock[0] += 8
+            raise APIError(503, {"error": {"message": "transient"}})
+        options = kwargs["config"].http_options
+        assert options.timeout < 7_000
+        assert options.headers["X-Server-Timeout"] == "10"
+        return SimpleNamespace(text=json.dumps(_native_plan("en", {"measures": ["revenue"]})))
+
+    provider.side_effect = unavailable_then_ok
+    response = seeded_client.post("/ai/ask", json={"question": "Revenue?"})
+    assert response.status_code == 200
+    assert provider.call_count == 2
+
+
+def test_version_two_invalid_enum_can_be_repaired_without_echoing_payload(seeded_client, provider):
+    valid = {"version": "2", "language": "en", "action": "analyze", "queries": [{"measures": ["revenue"]}]}
+    invalid = {**valid, "queries": [{"measures": ["private-invalid-measure"]}]}
+    provider.side_effect = [SimpleNamespace(text=json.dumps(plan)) for plan in (invalid, valid)]
+    response = seeded_client.post("/ai/ask", json={"question": "Revenue?"})
+    assert response.status_code == 200
+    assert response.json()["analysis"]["rows"] == [{"revenue": "2360.00"}]
+    assert provider.call_count == 2
+    repair = provider.call_args.kwargs["config"].system_instruction
+    assert "queries.0.measures.0" in repair
+    assert "private-invalid-measure" not in repair
+
+@pytest.mark.parametrize("retry_first", [True, False])
+def test_retry_and_repair_share_one_extra_call(authenticated_client, provider, retry_first):
+    unavailable = APIError(503, {"error": {"message": "private"}})
+    invalid = SimpleNamespace(text=json.dumps(_native_plan("en", {"measures": ["revenue", "revenue"]})))
+    provider.side_effect = [unavailable, invalid] if retry_first else [invalid, unavailable]
+    result = authenticated_client.post("/ai/ask", json={"question": "Revenue?"})
+    assert result.status_code == 502
+    assert result.headers["X-Analysis-Code"] == ("plan_rule_conflict" if retry_first else "provider_unavailable")
+    assert provider.call_count == 2
+
+
+def test_provider_retry_skips_backoff_when_work_budget_is_insufficient(authenticated_client, provider, monkeypatch):
+    clock = [100.0]
+    monkeypatch.setattr("backend.analysis_runtime.monotonic", lambda: clock[0])
+    delay = Mock()
+    monkeypatch.setattr("backend.ai_analyst.sleep", delay)
+
+    def late_error(**_):
+        clock[0] += analysis_runtime.PROVIDER_SECONDS - 2
+        raise APIError(503, {"error": {"message": "late"}})
+
+    provider.side_effect = late_error
+    result = authenticated_client.post("/ai/ask", json={"question": "Revenue?"})
+    assert result.status_code == 502
+    assert result.headers["X-Analysis-Code"] == "provider_unavailable"
+    provider.assert_called_once()
+    delay.assert_not_called()
+
+
+@pytest.mark.parametrize(("text", "finish", "code"), [
+    ("", None, "provider_empty_response"),
+    ('{"intent":', "MAX_TOKENS", "provider_truncated_response"),
+    ('{"intent":', "STOP", "provider_invalid_json"),
+    ("", "SAFETY", "provider_blocked_response"),
+])
+def test_provider_response_failures_are_distinguished_before_sql(
+    authenticated_client, provider, monkeypatch, text, finish, code,
+):
+    engine = Mock()
+    monkeypatch.setattr(database, "get_engine", engine)
+    provider.return_value = SimpleNamespace(
+        text=text, candidates=[SimpleNamespace(finish_reason=finish)] if finish else [],
+    )
+    reply = authenticated_client.post("/ai/ask", json={"question": "Revenue?"})
+    assert reply.status_code == 502
+    assert reply.headers["X-Analysis-Code"] == code
+    provider.assert_called_once()
+    engine.assert_not_called()
 
 
 @pytest.mark.parametrize(("cancelled", "status", "code"), [
@@ -798,3 +912,175 @@ def test_ranking_clarification_requires_a_draft_and_resumes_with_catalog_choices
     assert resolved.json()["analysis"]["plan"]["year"] == 2025
     assert provider.call_count == 2
     build_query.assert_called_once()
+
+
+def test_intent_compiler_keeps_scope_only_for_explicit_follow_up(seeded_client, provider):
+    session = str(uuid4())
+    common = {"version": "2", "language": "tr", "action": "analyze"}
+    provider.return_value.text = json.dumps({**common, "queries": [{
+        "measures": ["revenue"], "filters": {"region": ["Marmara"]},
+        "period": {"year": 2025, "month": 1},
+    }]})
+    first = _turn(seeded_client, session, "Ocakta Marmara cirosu nedir (2025)?", "tr")
+    assert first.status_code == 200
+    provider.return_value.text = json.dumps({
+        **common, "source": 1, "queries": [{"period": {"month": 2}, "measures": ["units_sold"]}],
+    })
+    second = _turn(seeded_client, session, "Şubatta kaç adet peki?", "tr", first.json()["conversation_token"])
+    assert second.status_code == 200, second.text
+    assert second.json()["analysis"]["rows"] == [{"units_sold": "1"}]
+    assert second.json()["analysis"]["plan"]["year"] == 2025
+    provider.return_value.text = json.dumps({
+        **common, "source": 1, "queries": [{"filters": {"region": []}, "period": {"year": None}}],
+    })
+    third = _turn(seeded_client, session, "Tüm yılların şubat ayları ve tüm bölgeler?", "tr",
+                  second.json()["conversation_token"])
+    assert third.status_code == 200, third.text
+    assert third.json()["analysis"]["rows"] == [{"units_sold": "3"}]
+    assert third.json()["analysis"]["plan"]["year"] is None
+    assert third.json()["analysis"]["plan"]["regions"] is None
+    provider.return_value.text = json.dumps({**common, "queries": [{"measures": ["units_sold"]}]})
+    new = _turn(seeded_client, session, "Toplam kaç adet satıldı?", "tr", third.json()["conversation_token"])
+    assert new.json()["analysis"]["rows"] == [{"units_sold": "54"}]
+
+
+def test_intent_ranking_clarification_compiles_choices_without_model_plans(seeded_client, provider):
+    session = str(uuid4())
+    provider.return_value.text = json.dumps({
+        "version": "2", "language": "en", "action": "clarify", "reason": "ranking_metric_required",
+        "queries": [{"dimensions": ["product"], "period": {"year": 2025}}],
+    })
+    pending = _turn(seeded_client, session, "Which product led in 2025?", "en")
+    assert pending.status_code == 200, pending.text
+    assert pending.json()["clarification"]["options"] == ["Revenue", "Units Sold"]
+    assert pending.json()["analysis"]["rows"] == []
+    resolved = _turn(seeded_client, session, "2", "en", pending.json()["conversation_token"])
+    assert resolved.json()["analysis"]["rows"] == [{"product_name": "Shirt", "units_sold": "20"}]
+    provider.assert_called_once()
+
+
+def test_grouped_comparison_keeps_full_cohort_denominators_before_ranking(seeded_client, provider):
+    provider.return_value.text = json.dumps({
+        "version": "2", "language": "en", "action": "analyze", "queries": [{
+            "measures": ["revenue", "units_sold", "revenue_share", "units_share"],
+            "dimensions": ["category", "region"],
+            "filters": {"region": ["Marmara", "Aegean"]},
+            "numeric_filters": [{"field": "quantity", "operator": "gte", "value": 1}],
+            "comparison": {"periods": [{"year": 2025, "month": 1}, {"year": 2025, "month": 2}],
+                           "change": "both", "sort_change": "absolute"},
+            "ranking": {"by": "revenue", "direction": "desc", "limit": 1,
+                        "then_by": [{"key": "category", "direction": "asc"}]},
+        }],
+    })
+    session = str(uuid4())
+    response = _turn(seeded_client, session, "Compare January and February 2025 for each category and region.", "en")
+    assert response.status_code == 200, response.text
+    payload = response.json()
+    result = payload["analysis"]
+    assert result["rows"] == [{
+        "category": "Home & Kitchen", "region": "Aegean",
+        "revenue_baseline": "30.00", "revenue_current": "20.00", "revenue_difference": "-10.00",
+        "revenue_percentage_change": "-33.33", "units_sold_baseline": "3", "units_sold_current": "2",
+        "units_sold_difference": "-1", "units_sold_percentage_change": "-33.33",
+        "revenue_share_baseline": "13.04", "revenue_share_current": "16.67", "revenue_share_percentage_points": "3.62",
+        "units_share_baseline": "60.00", "units_share_current": "66.67", "units_share_percentage_points": "6.67",
+    }]
+    assert result["evidence"]["denominators"] == {
+        "revenue_baseline": "230.00", "revenue_current": "120.00",
+        "units_sold_baseline": "5", "units_sold_current": "3",
+    }
+    assert [key["key"] for key in result["plan"]["semantic"]["sort_keys"]] == ["revenue", "category"]
+    assert result["plan"]["semantic"]["comparison_sort_change"] == "absolute"
+    assert "percentage points" in payload["answer"]
+    assert "yüzde puan" in _display_answer(payload, "tr", "en")
+    provider.return_value.text = json.dumps({
+        "version": "2", "language": "en", "action": "analyze", "source": 1, "queries": [{"ranking": {"limit": 2}}],
+    })
+    follow_up = _turn(seeded_client, session, "Show the top two instead.", "en", payload["conversation_token"])
+    assert follow_up.status_code == 200, follow_up.text
+    semantic = follow_up.json()["analysis"]["plan"]["semantic"]
+    assert semantic["sort_keys"] == result["plan"]["semantic"]["sort_keys"]
+    assert semantic["limit"] == 2
+    provider.return_value.text = json.dumps({
+        "version": "2", "language": "en", "action": "analyze", "source": 1,
+        "queries": [{"ranking": {"direction": "asc"}}],
+    })
+    reversed_order = _turn(seeded_client, session, "Lowest first.", "en", follow_up.json()["conversation_token"])
+    assert reversed_order.status_code == 200, reversed_order.text
+    assert reversed_order.json()["analysis"]["plan"]["semantic"]["sort_keys"] == [
+        {"key": "revenue", "direction": "asc"}, {"key": "category", "direction": "asc"},
+    ]
+
+
+def test_partial_intent_preserves_answer_and_resumes_only_the_unresolved_query(seeded_client, provider, monkeypatch):
+    provider.return_value.text = json.dumps({
+        "version": "2", "language": "tr", "action": "analyze", "queries": [
+            {"measures": ["revenue"], "period": {"year": 2025}},
+        ], "unresolved": [
+            {"reason": "product_ranking_metric_required", "query": {
+                "dimensions": ["product"], "period": {"year": 2025},
+            }},
+            {"reason": "net_profit"},
+        ],
+    })
+    query = Mock(wraps=ai_analyst._sales_query)
+    monkeypatch.setattr(ai_analyst, "_sales_query", query)
+    session = str(uuid4())
+    response = _turn(seeded_client, session, "2025 cirosu ve net kârı ne? En iyi ürün hangisi?", "tr")
+    assert response.status_code == 200, response.text
+    reply = response.json()
+    assert reply["analysis"]["rows"] == [{"revenue": "2350.00"}]
+    assert [item["outcome"] for item in reply["additional_analyses"]] == ["ambiguous", "missing_data"]
+    assert reply["clarification"]["options"] == ["Ciro", "Satış Adedi"]
+    assert "2.350" in reply["answer"]
+    assert "2,350" in _display_answer(reply, "en", "tr")
+    query.assert_called_once()
+    choice = _turn(seeded_client, session, "2", "tr", reply["conversation_token"])
+    assert choice.status_code == 200, choice.text
+    assert choice.json()["analysis"]["rows"] == [{"product_name": "Shirt", "units_sold": "20"}]
+    assert not choice.json().get("additional_analyses")
+    assert query.call_count == 2
+    provider.assert_called_once()
+
+
+def test_ambiguous_entity_does_not_block_an_independent_query(authenticated_client, provider):
+    data = CSV.replace(",Mug,", ",Mug Blue,", 1).replace(",Mug,", ",Mug Green,")
+    uploaded = authenticated_client.post("/upload", files={"file": ("bi.csv", data.encode(), "text/csv")})
+    assert uploaded.status_code == 200
+    provider.return_value.text = json.dumps({
+        "version": "2", "language": "en", "action": "analyze", "queries": [
+            {"measures": ["revenue"], "filters": {"product": ["Mug"]}},
+            {"measures": ["order_count"]},
+        ],
+    })
+    session = str(uuid4())
+    response = _turn(authenticated_client, session, "Revenue for Mug, and how many orders overall?", "en")
+    assert response.status_code == 200, response.text
+    reply = response.json()
+    assert reply["analysis"]["rows"] == [{"order_count": "13"}]
+    assert reply["additional_analyses"][0]["outcome"] == "ambiguous"
+    assert reply["clarification"]["options"] == ["Mug Blue", "Mug Green"]
+    choice = _turn(authenticated_client, session, "Mug Blue", "en", reply["conversation_token"])
+    assert choice.json()["analysis"]["rows"] == [{"revenue": "30.00"}]
+    assert not choice.json().get("additional_analyses")
+
+
+def test_intent_compiles_composable_queries_without_losing_share_or_comparison(seeded_client, provider):
+    provider.return_value.text = json.dumps({
+        "version": "2", "language": "en", "action": "analyze",
+        "queries": [
+            {"measures": ["revenue_share"], "share": "combined_ranking",
+             "dimensions": ["category"], "limit": 2, "period": {"year": 2025}},
+            {"measures": ["revenue", "units_sold"], "numeric_filters": [
+                {"field": "quantity", "operator": "gte", "value": 2}],
+             "comparison": {"periods": [{"year": 2025, "month": 1}, {"year": 2025, "month": 2}],
+                            "change": "both"}},
+        ],
+    })
+    response = seeded_client.post("/ai/ask", json={"question": "Top categories' combined share in 2025 and compare both months"})
+    assert response.status_code == 200, response.text
+    assert response.json()["analysis"]["rows"][0]["percentage_share"] == "93.62"
+    assert response.json()["additional_analyses"][0]["rows"] == [
+        {"period": "2025-01", "revenue": "230.00", "units_sold": "5"},
+        {"period": "2025-02", "revenue": "20.00", "units_sold": "2"},
+    ]

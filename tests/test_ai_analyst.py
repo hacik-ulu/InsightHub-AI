@@ -848,39 +848,27 @@ def test_omitted_date_scope_does_not_run_unfiltered_query(
     engine.assert_not_called()
 
 
-def test_provider_schema_exposes_only_the_versioned_plan() -> None:
+def test_provider_schema_exposes_only_the_versioned_intent() -> None:
     schema = ai_analyst._provider_schema()
     assert schema["additionalProperties"] is False
-    assert set(schema["required"]) == {"version", "language", "intent"}
-    assert schema["properties"]["version"]["enum"] == ["1"]
-    intent = schema["properties"]["intent"]
-    assert intent["required"] == ["kind"]
-    assert intent["properties"]["kind"]["enum"] == ["analyze", "clarify", "unsupported"]
-    step = schema["$defs"]["CanonicalStep"]["properties"]
-    assert set(step["label_filters"]["properties"]) == {"category", "product", "region"}
-    assert {"year", "month", "start_date", "end_date"} <= set(
-        schema["$defs"]["TimeScope"]["properties"],
-    )
-    assert "label_grouping" not in step
+    assert set(schema["required"]) == {"version", "language", "action", "queries"}
+    assert schema["properties"]["version"]["enum"] == ["2"]
+    fields = schema["properties"]["queries"]["items"]["properties"]
+    assert fields["period"]["properties"]["year"]["type"] == ["integer", "null"]
+    assert "reference" not in fields and "order_by" not in fields
+    assert "limit" in fields["ranking"]["properties"]
+    assert {"limit", "sort", "sort_by", "then_by"}.isdisjoint(fields)
+    assert "$defs" not in schema
 
 
-def test_contextual_provider_schema_keeps_the_decoding_grammar_small() -> None:
-    schema = ai_analyst._provider_schema(stateful=True, has_prior=True)
-    encoded = json.dumps(schema)
-    assert '"minItems"' not in encoded
-    assert '"maxItems"' not in encoded
-    assert '"type": "null"' not in encoded
-    assert "follow_up" in schema["properties"]
-    assert "choice" not in schema["properties"]
-    assert "intent" in schema["required"]
-    assert schema["properties"]["intent"]["required"] == ["kind", "steps"]
-    option = schema["$defs"]["ClarificationOption"]["properties"]["step"]
-    assert option["type"] == "object"
-    assert "$ref" not in option
-    pending = ai_analyst._provider_schema(stateful=True, has_pending=True)
-    assert "choice" in pending["properties"]
-    assert "intent" not in pending["required"]
-    assert "follow_up" not in pending["properties"]
+def test_provider_schema_only_exposes_context_operations_when_available() -> None:
+    scoped = ai_analyst._provider_schema(has_prior=True)
+    assert "source" in scoped["properties"]
+    assert "option" not in scoped["properties"]
+    pending = ai_analyst._provider_schema(has_pending=True)
+    assert "option" in pending["properties"]
+    assert "choose" in pending["properties"]["action"]["enum"]
+    assert "source" not in pending["properties"]
 
 
 def test_bottom_ranked_share_label_matches_sort_order(

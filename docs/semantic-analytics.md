@@ -8,11 +8,14 @@ part of the model input.
 
 ## Plan composition
 
-Gemini generates a version 1 plan with a typed `analyze`, `clarify`, or
-`unsupported` intent. The backend compiles executable steps from that contract.
-The migration adapter translates existing provider outputs before compilation.
-The API keeps its existing response shape. Native plan results use the
-`semantic` response shape and the existing share shape where applicable.
+Gemini returns a compact version 2 intent that describes requested measures,
+scope, and follow-up edits. The backend expands it into the validated version 1
+execution plan, derives ordering and share references, and builds ranking
+choices from the catalog. The migration adapter still accepts older provider
+outputs.
+The API keeps its existing response shape. Execution uses the validated
+canonical steps directly. After execution, results use the `semantic` response
+shape and the existing share shape where applicable.
 
 An analysis step combines up to four catalog measures and three dimensions.
 A chronological result may use one time grain. Measures
@@ -29,8 +32,11 @@ and revenue or unit contribution percentages.
   population before ranking or truncation. The plan distinguishes each group's
   share, the combined share of a ranking and a named region's share.
 - Comparisons use two ordered periods or two labels in the same dimension.
-  Absolute and percentage changes use unrounded measures. A missing cohort
-  remains missing. A zero baseline has no percentage change.
+  Independent label dimensions align both cohorts at the same grain. Absolute
+  and percentage changes use unrounded measures. Ranking can use either kind
+  of change independently of the reported columns. Shares use each cohort's
+  full filtered total and their differences use percentage points. A missing
+  cohort remains missing. A zero baseline has no percentage change.
 - Relative dates use the calendar date supplied to the planner in UTC.
 - Unusual changes compare adjacent observed periods of one measure using the
   modified median absolute deviation z-score, with an absolute threshold of
@@ -51,6 +57,10 @@ timeouts and quota errors keep their existing behavior.
 
 The answer, comparison values, anomaly flags and Streamlit tables and time charts
 use deterministic results. Profit and costs still return `missing_data`.
+When intent contains both executable queries and unresolved parts, the API
+returns the computed results first and describes each blocked part separately.
+It offers at most one pending clarification at a time. Selecting an option
+resumes only that pending analysis.
 The sales chat sends a short-lived continuation token bound to its Streamlit
 session. The backend verifies the token and gives the planner the last executed
 scopes, bounded displayed label references, and any pending clarification.
@@ -70,16 +80,26 @@ be replayed by the same session until they expire, so keep them server-side.
 BI errors carry a stable `X-Analysis-Code` and, where known, an
 `X-Analysis-Stage` and `X-Analysis-Path`. Format, business rules, scope and
 budget have separate codes. Provider quota, provider timeout, database
-timeout and database availability have separate codes and messages.
+timeout and database availability have separate codes and messages. Provider
+HTTP rejection, schema complexity, access, model availability, connection
+failures, upstream timeouts, empty output, truncated output and invalid JSON
+are reported separately. The response's `X-Analysis-Request-ID` correlates
+the BI request and provider-attempt log entries.
 `X-Analysis-Outcome` retains the existing coarse API outcome.
 
-`Server-Timing` and the BI request log record the first Gemini call, repair,
-database work and total handler time in milliseconds. The log records the
-HTTP status and code without questions, results, tokens or credentials.
+`Server-Timing` and the BI request log record the first Gemini call, optional
+retry, repair, database work and total handler time in milliseconds. Each call
+logs the upstream status, exception class, last observed transport phase,
+model, schema fingerprint, finish status, token counts and remaining time.
+Logs exclude questions, results, session tokens and credentials.
 The frontend retains a 2-second connect and 30-second read timeout. The BI
 handler uses a 28-second work deadline. Initial Gemini I/O is capped at 10
-seconds, and all provider work shares a 15-second window. A single repair
-needs at least 1 second in that window. The remaining 13 seconds cover the
+seconds, and all provider work shares a 15-second window. One extra call can
+either repair a plan or retry an early connection failure or upstream
+500/502/503. Repair needs at least one second. Retry uses a short random
+delay and starts only when at least three seconds will remain for the call.
+There is no automatic retry for a timeout, quota or deterministic rejection.
+The remaining 13 seconds cover the
 existing pool checkout, connection allowance and database statements.
 These are admission and statement limits. Synchronous checkout, network
 phases and response serialization can still affect end-to-end latency.

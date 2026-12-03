@@ -29,8 +29,6 @@ def _display_answer(reply: AnalystReply, language: Language, original_language: 
     if language == original_language:
         return reply["answer"]
     clarification = reply.get("clarification")
-    if clarification:
-        return clarification_message(clarification["reason"], clarification["options"], language)
     answers = []
     for item in [reply["analysis"], *reply.get("additional_analyses", [])]:
         plan = item.get("plan")
@@ -40,11 +38,15 @@ def _display_answer(reply: AnalystReply, language: Language, original_language: 
             and not comparison
         ):
             return reply["answer"]
+        if clarification and plan.get("operation") == "clarify" and plan.get("reason") == clarification["reason"]:
+            continue
         answers.append(format_analysis_answer(
             plan, item["rows"], language, outcome=item.get("outcome"), comparison=comparison,
             changes=item.get("changes"), anomaly_status=item.get("anomaly_status"),
             evidence=item.get("evidence"), truncated=item.get("truncated", False),
         ))
+    if clarification:
+        answers.append(clarification_message(clarification["reason"], clarification["options"], language))
     return ANALYSIS_SEPARATOR.join(answers)
 
 
@@ -52,15 +54,29 @@ def _render_analysis(result: AnalystResult, language: Language) -> None:
     plan = result.get("plan", {})
     spec = plan.get("semantic")
     units = {}
+    labels = {key: translate(label, language) for key, label in COLUMN_LABELS.items()}
     if isinstance(spec, Mapping):
         anomaly = spec.get("anomaly_measure")
         if anomaly in MEASURE_UNITS:
             units["anomaly_change"] = MEASURE_UNITS[anomaly]
         dimensions = spec.get("dimensions", [])
         rows = result["rows"]
+        if spec.get("comparison") and dimensions:
+            for metric in spec["measures"]:
+                unit = MEASURE_UNITS[metric]
+                for suffix, label, display_unit in (
+                    ("baseline", "{metric} (baseline)", unit),
+                    ("current", "{metric} (current)", unit),
+                    ("difference", "{metric} (change)", unit),
+                    ("percentage_change", "{metric} (% change)", "percent"),
+                    ("percentage_points", "{metric} (percentage points)", "decimal"),
+                ):
+                    key = f"{metric}_{suffix}"
+                    labels[key] = translate(label, language, metric=labels[metric])
+                    units[key] = display_unit
         if (
             len(rows) > 1 and len(dimensions) == 1 and dimensions[0] in {"day", "month", "quarter", "half_year", "year"}
-            and not spec.get("order_by")
+            and not (spec.get("order_by") or spec.get("sort_keys"))
         ):
             grain, measure = dimensions[0], spec["measures"][0]
             observed = [row for row in rows if grain in row and measure in row]
@@ -80,7 +96,7 @@ def _render_analysis(result: AnalystResult, language: Language) -> None:
                 })
     localized_table(
         result["rows"], language, units=units,
-        column_config={key: translate(label, language) for key, label in COLUMN_LABELS.items()},
+        column_config=labels,
     )
 
 

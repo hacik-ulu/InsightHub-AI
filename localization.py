@@ -37,6 +37,23 @@ _TURKISH = {
     "The percentage uses the baseline {metric} of {amount}.":
         "Yüzde hesabında baz alınan {metric} değeri {amount}.",
     "The table shows {count} result rows.": "Tabloda {count} sonuç satırı gösteriliyor.",
+    "The table compares {current} with {baseline} for each group.":
+        "Tablo her grup için {current} dönemini veya kapsamını {baseline} ile karşılaştırıyor.",
+    "The table shows baseline and current values and changes for each group.":
+        "Tablo her grup için baz ve güncel değerleri ve değişimleri gösteriyor.",
+    "Some comparisons are blank because there are no records or the share denominator is zero.":
+        "Kayıt bulunmadığında veya payda sıfır olduğunda bazı karşılaştırmalar boş bırakıldı.",
+    "Percentage changes are blank where the baseline is zero.":
+        "Baz değer sıfır olduğunda yüzde değişim boş bırakıldı.",
+    "Share changes are shown in percentage points.":
+        "Pay değişimleri yüzde puan olarak gösteriliyor.",
+    "The share denominators are {baseline} for the baseline and {current} for the current scope.":
+        "Paydalar baz kapsamda {baseline}, güncel kapsamda {current}.",
+    "{metric} (baseline)": "{metric} (baz)",
+    "{metric} (current)": "{metric} (güncel)",
+    "{metric} (change)": "{metric} (değişim)",
+    "{metric} (% change)": "{metric} (% değişim)",
+    "{metric} (percentage points)": "{metric} (yüzde puan)",
     "The table shows only {count} rows. Add a filter to narrow the result.":
         "Tabloda yalnızca {count} satır gösteriliyor. Sonucu daraltmak için filtre ekleyin.",
     "Day": "Gün",
@@ -192,6 +209,8 @@ _TURKISH = {
     "The AI analyst configuration is unavailable.": "Yapay zekâ analistinin yapılandırmasına erişilemiyor.",
     "The AI analyst requires GEMINI_API_KEY on the backend.": "Yapay zekâ analisti için API’de GEMINI_API_KEY ayarlanmalı.",
     "The AI service timed out. Try again.": "Yapay zekâ hizmeti zaman aşımına uğradı. Tekrar deneyin.",
+    "The AI service is temporarily unavailable. Try again later.":
+        "Yapay zekâ hizmeti geçici olarak kullanılamıyor. Biraz sonra tekrar deneyin.",
     "The AI service is at its usage limit. Try again later.":
         "Yapay zekâ hizmetinin kullanım sınırına ulaşıldı. Daha sonra tekrar deneyin.",
     "The AI service could not analyze the question.": "Yapay zekâ hizmeti soruyu analiz edemedi.",
@@ -592,6 +611,10 @@ def _semantic_answer(
     if not isinstance(spec, Mapping):
         return translate("No matching sales records were found.", language)
     measures = spec["measures"]
+    if spec.get("comparison") and spec.get("dimensions"):
+        return _with_scope(translate(
+            "The table shows baseline and current values and changes for each group.", language,
+        ), plan, language)
 
     def describe(row: Mapping[str, str]) -> str:
         labels = [_display_group(key, value, language) for key, value in row.items()
@@ -640,7 +663,7 @@ def _semantic_answer(
             "No unusual change was flagged in {metric} over the periods shown.", language,
             count=str(count), metric=translate(COLUMN_LABELS[spec["anomaly_measure"]], language),
         )
-    chronological = not spec.get("order_by") and any(
+    chronological = not (spec.get("order_by") or spec.get("sort_keys")) and any(
         dimension in {"day", "month", "quarter", "half_year", "year"} for dimension in spec.get("dimensions", [])
     )
     answer = (
@@ -747,6 +770,29 @@ def format_analysis_answer(
     if not rows or anomaly_status or comparison or (changes and any(item.get("missing") for item in changes.values())):
         answer = _with_scope(answer, plan, language)
     notes = [answer]
+    spec = plan.get("semantic")
+    labels = evidence.get("comparison_labels")
+    if rows and isinstance(spec, Mapping) and isinstance(labels, list) and len(labels) == 2:
+        comparison_spec = spec.get("comparison")
+        field = (
+            str(comparison_spec.get("dimension") or "period") if isinstance(comparison_spec, Mapping) else "period"
+        )
+        notes.append(translate(
+            "The table compares {current} with {baseline} for each group.", language,
+            baseline=_display_group(field, labels[0], language), current=_display_group(field, labels[1], language),
+        ))
+        if outcome == "missing_data":
+            notes.append(translate(
+                "Some comparisons are blank because there are no records or the share denominator is zero.", language,
+            ))
+        if spec.get("comparison_change") != "absolute" and any(
+            MEASURE_UNITS[metric] != "percent" and f"{metric}_baseline" in row
+            and f"{metric}_current" in row and Decimal(row[f"{metric}_baseline"]).is_zero()
+            for row in rows for metric in spec["measures"]
+        ):
+            notes.append(translate("Percentage changes are blank where the baseline is zero.", language))
+        if any(MEASURE_UNITS[metric] == "percent" for metric in spec["measures"]):
+            notes.append(translate("Share changes are shown in percentage points.", language))
     if len(rows) == 2 and (comparison or changes):
         field = next(iter(rows[0]))
         baseline = _display_group(field, rows[0][field], language)
@@ -762,6 +808,15 @@ def format_analysis_answer(
                 ))
     denominators = evidence.get("denominators")
     if isinstance(denominators, Mapping):
+        for metric in ("revenue", "units_sold"):
+            baseline = denominators.get(f"{metric}_baseline")
+            current = denominators.get(f"{metric}_current")
+            if isinstance(baseline, str) and isinstance(current, str):
+                notes.append(translate(
+                    "The share denominators are {baseline} for the baseline and {current} for the current scope.",
+                    language, baseline=_display_metric(baseline, metric, language),
+                    current=_display_metric(current, metric, language),
+                ))
         for metric, message in (
             ("revenue", "The revenue share uses {amount} in total revenue across the filtered scope."),
             ("units_sold", "The units share uses {amount} units sold across the filtered scope."),

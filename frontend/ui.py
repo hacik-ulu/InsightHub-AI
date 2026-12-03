@@ -78,7 +78,10 @@ def localized_table(
         **MEASURE_UNITS, "total_revenue": "money", "unit_price": "money",
         "percentage_share": "percent", "quantity": "count", **(units or {}),
     }
-    formatters = {"money": format_currency, "count": format_number, "percent": format_percent}
+    formatters = {
+        "money": format_currency, "count": format_number, "percent": format_percent,
+        "decimal": partial(format_number, places=2),
+    }
     for column in columns & numeric_units.keys():
         frame[column] = frame[column].map(lambda value: Decimal(str(value)) if pd.notna(value) else None)
         formats[column] = partial(formatters[numeric_units[column]], language=language)
