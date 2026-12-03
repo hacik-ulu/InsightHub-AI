@@ -11,7 +11,7 @@ from frontend.api_client import UploadError, is_backend_online, upload_sales_csv
 @pytest.fixture
 def mock_get(monkeypatch: pytest.MonkeyPatch) -> Mock:
     get = Mock()
-    monkeypatch.setattr(requests, "get", get)
+    monkeypatch.setattr("requests.get", get)
     return get
 
 
@@ -75,7 +75,7 @@ def test_returns_offline_for_unhealthy_response(
 @pytest.fixture
 def mock_post(monkeypatch: pytest.MonkeyPatch) -> Mock:
     post = Mock()
-    monkeypatch.setattr(requests, "post", post)
+    monkeypatch.setattr("requests.post", post)
     return post
 
 
@@ -121,7 +121,7 @@ def test_upload_reports_network_errors(
     [
         (422, b'{"detail":"Missing required columns: region"}', "Missing required columns: region"),
         (413, b'{"detail":"CSV file exceeds the 5 MiB limit."}', "5 MiB limit"),
-        (503, b"Unavailable", "HTTP 503"),
+        (503, b"Unavailable", "temporarily unavailable"),
         (200, b"Not JSON", "unexpected analysis response"),
         (200, b'{"total_records":5}', "unexpected analysis response"),
     ],

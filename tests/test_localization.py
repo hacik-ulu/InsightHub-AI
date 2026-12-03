@@ -60,7 +60,7 @@ def test_analyst_client_localizes_http_errors(
 def test_connection_and_upload_errors_use_selected_language(monkeypatch: pytest.MonkeyPatch) -> None:
     post = Mock(side_effect=requests.ConnectionError("private detail"))
     monkeypatch.setattr("requests.post", post)
-    with pytest.raises(api_client.AnalystRequestError, match="API’ye bağlanılamadı"):
+    with pytest.raises(api_client.AnalystRequestError, match="Sisteme ulaşılamadı"):
         api_client.ask_sales_question("What was total revenue?", "tr")
 
     post.side_effect = None
@@ -68,6 +68,25 @@ def test_connection_and_upload_errors_use_selected_language(monkeypatch: pytest.
     post.return_value.json.return_value = {"detail": "Missing required columns: region"}
     with pytest.raises(api_client.UploadError, match=r"Eksik zorunlu sütunlar: Bölge \(region\)"):
         api_client.upload_sales_csv("sales.csv", b"invalid", "tr")
+
+
+@pytest.mark.parametrize(("language", "message"), [
+    ("en", "The system is temporarily unavailable."),
+    ("tr", "Sistem geçici olarak kullanılamıyor."),
+])
+def test_unknown_api_details_are_hidden_on_sales_and_upload(monkeypatch, language, message):
+    response = Mock(status_code=503, headers={"Content-Type": "application/json"})
+    response.json.return_value = {"detail": "RuntimeError: private upstream HTTP 503"}
+    monkeypatch.setattr("requests.post", Mock(return_value=response))
+    for request, error_type in (
+        (lambda: api_client.ask_sales_question("Revenue?", language), api_client.AnalystRequestError),
+        (lambda: api_client.upload_sales_csv("sales.csv", b"data", language), api_client.UploadError),
+    ):
+        with pytest.raises(error_type) as failure:
+            request()
+        assert message in str(failure.value)
+        assert "RuntimeError" not in str(failure.value)
+        assert "503" not in str(failure.value)
 
 
 def test_sales_client_distinguishes_database_timeout_from_transport_timeout(monkeypatch):

@@ -47,10 +47,6 @@
     font-weight: 650;
 }
 
-.st-key-sidebar-status {
-    background: #F7F9FC;
-}
-
 :is(.st-key-heading-sales, .st-key-heading-quality, .st-key-heading-analyst,
     .st-key-heading-knowledge) {
     padding: 1.05rem 1.2rem;

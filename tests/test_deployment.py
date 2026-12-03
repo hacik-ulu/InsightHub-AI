@@ -18,7 +18,7 @@ BACKEND_URL = "https://insighthub-api-example.onrender.com"
 FRONTEND_URL = "https://insighthub-example.streamlit.app"
 
 
-def test_streamlit_cloud_entrypoint_uses_deployed_backend(
+def test_streamlit_cloud_entrypoint_does_not_poll_health_on_render(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setenv("APP_ENV", "production")
@@ -26,13 +26,13 @@ def test_streamlit_cloud_entrypoint_uses_deployed_backend(
     get = Mock()
     get.return_value.status_code = 200
     get.return_value.json.return_value = {"status": "ok"}
-    monkeypatch.setattr(requests, "get", get)
+    monkeypatch.setattr("requests.get", get)
 
     ui = AppTest.from_file(str(ROOT / "streamlit_app.py")).run()
 
     assert not ui.exception
-    assert any("Backend: Online" in item.value for item in ui.sidebar.markdown)
-    get.assert_called_once_with(f"{BACKEND_URL}/health", timeout=2.0, allow_redirects=False)
+    assert not any("Backend:" in item.value for item in ui.sidebar.markdown)
+    get.assert_not_called()
 
 
 @pytest.mark.parametrize("url", ["", "https://localhost:8000", "https://127.0.0.2", "http://api.example.test"])
@@ -42,13 +42,13 @@ def test_production_frontend_does_not_try_local_or_invalid_urls(
     monkeypatch.setenv("APP_ENV", "production")
     monkeypatch.setenv("API_BASE_URL", url)
     get, post = Mock(), Mock()
-    monkeypatch.setattr(requests, "get", get)
-    monkeypatch.setattr(requests, "post", post)
+    monkeypatch.setattr("requests.get", get)
+    monkeypatch.setattr("requests.post", post)
 
     assert not api_client.is_backend_online()
-    with pytest.raises(api_client.UploadError, match="Set API_BASE_URL"):
+    with pytest.raises(api_client.UploadError, match="temporarily unavailable"):
         api_client.upload_sales_csv("example.csv", b"data")
-    with pytest.raises(api_client.AnalystRequestError, match="Set API_BASE_URL"):
+    with pytest.raises(api_client.AnalystRequestError, match="temporarily unavailable"):
         api_client.ask_sales_question("What was total revenue?")
     get.assert_not_called()
     post.assert_not_called()
@@ -60,13 +60,36 @@ def test_production_cold_start_error_does_not_repeat_post(
     monkeypatch.setenv("APP_ENV", "production")
     monkeypatch.setenv("API_BASE_URL", BACKEND_URL)
     post = Mock(side_effect=requests.ReadTimeout("private detail"))
-    monkeypatch.setattr(requests, "post", post)
+    monkeypatch.setattr("requests.post", post)
 
-    with pytest.raises(api_client.AnalystRequestError, match="may be waking up") as failure:
+    with pytest.raises(api_client.AnalystRequestError, match="may still be getting ready") as failure:
         api_client.ask_sales_question("What was total revenue?")
     assert "private detail" not in str(failure.value)
     post.assert_called_once()
     assert post.call_args.args == (f"{BACKEND_URL}/ai/ask",)
+
+
+@pytest.mark.parametrize(("language", "startup"), [
+    ("en", "The system may still be getting ready."),
+    ("tr", "Sistem hazırlanıyor olabilir."),
+])
+def test_gateway_response_guides_startup_wait_without_another_request(monkeypatch, language, startup):
+    monkeypatch.setenv("APP_ENV", "production")
+    monkeypatch.setenv("API_BASE_URL", BACKEND_URL)
+    response = requests.Response()
+    response.status_code = 503
+    response.headers["Content-Type"] = "text/html"
+    response._content = b"<h1>503 private upstream details</h1>"
+    post, get = Mock(return_value=response), Mock()
+    monkeypatch.setattr("requests.post", post)
+    monkeypatch.setattr("requests.get", get)
+
+    with pytest.raises(api_client.AnalystRequestError, match=startup) as failure:
+        api_client.ask_sales_question("What was total revenue?", language)
+    assert "503" not in str(failure.value)
+    assert "private upstream details" not in str(failure.value)
+    post.assert_called_once()
+    get.assert_not_called()
 
 
 def test_production_backend_ignores_local_secret_files(
@@ -82,7 +105,7 @@ def test_production_backend_ignores_local_secret_files(
     monkeypatch.delenv("DATABASE_URL", raising=False)
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     client = Mock()
-    monkeypatch.setattr(ai_analyst.genai, "Client", client)
+    monkeypatch.setattr("backend.ai_analyst.genai.Client", client)
 
     with pytest.raises(database.DatabaseConfigurationError, match="not configured"):
         database._database_url()

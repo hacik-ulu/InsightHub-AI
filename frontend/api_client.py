@@ -17,6 +17,9 @@ UPLOAD_TIMEOUT_SECONDS = (2.0, 30.0)
 ASK_TIMEOUT_SECONDS = (2.0, 30.0)
 SALES_TIMEOUT_SECONDS = (2.0, SALES_READ_TIMEOUT_SECONDS)
 CONTEXTUAL_KNOWLEDGE_TIMEOUT_SECONDS = (2.0, 40.0)
+SYSTEM_UNAVAILABLE = "The system is temporarily unavailable. Please try again later."
+RETRY_CONNECTION = "Could not reach the system. Check your connection and try again."
+GATEWAY_FAILURES = {502, 503, 504}
 
 
 Money = float | str
@@ -126,7 +129,7 @@ def _api_base_url() -> str:
 
     try:
         parsed = urlsplit(base_url)
-        parsed.port
+        _ = parsed.port
         host = (parsed.hostname or "").rstrip(".").lower()
         local = host == "localhost" or host.endswith(".localhost")
         if host:
@@ -151,9 +154,19 @@ def _api_base_url() -> str:
 
 def _with_cold_start_hint(message: str, language: Language) -> str:
     if _is_production():
-        hint = translate("The backend may be waking up. Wait a minute, then try again.", language)
+        hint = translate("The system may still be getting ready. Wait a moment, then try again.", language)
         return f"{message} {hint}"
     return message
+
+
+def _unavailable(response: requests.Response, language: Language, message: str = SYSTEM_UNAVAILABLE) -> str:
+    notice = translate(message, language)
+    content_type = response.headers.get("Content-Type")
+    if response.status_code in GATEWAY_FAILURES and not (
+        isinstance(content_type, str) and "json" in content_type.lower()
+    ):
+        return _with_cold_start_hint(notice, language)
+    return notice
 
 
 def _app_access_headers() -> dict[str, str]:
@@ -192,12 +205,14 @@ def upload_sales_csv(
             timeout=UPLOAD_TIMEOUT_SECONDS,
             allow_redirects=False,
         )
-    except APIConfigurationError as error:
-        raise UploadError(translate(str(error), language)) from None
+    except APIConfigurationError:
+        raise UploadError(translate(SYSTEM_UNAVAILABLE, language)) from None
     except requests.Timeout:
-        raise UploadError(_with_cold_start_hint(translate("The upload timed out.", language), language)) from None
+        raise UploadError(_with_cold_start_hint(
+            translate("The upload timed out. Please try again.", language), language,
+        )) from None
     except requests.RequestException:
-        raise UploadError(_with_cold_start_hint(translate("Could not reach the backend.", language), language)) from None
+        raise UploadError(translate(RETRY_CONNECTION, language)) from None
 
     try:
         payload = response.json()
@@ -205,18 +220,15 @@ def upload_sales_csv(
         payload = None
 
     if response.status_code != 200:
-        fallback = translate("The analysis failed (HTTP {status}).", language,
-                             status=str(response.status_code))
+        unavailable = response.status_code >= 500
+        fallback = _unavailable(response, language) if unavailable else translate(
+            "We couldn't process your file. Check the file and try again.", language,
+        )
         if response.status_code == 401:
             raise UploadError(translate("API access was denied. Check the application configuration.", language))
         detail = payload.get("detail") if isinstance(payload, dict) else None
         if response.status_code in {400, 413, 415, 422, 503} and isinstance(detail, str):
             raise UploadError(localize_api_detail(detail, language, fallback))
-        if response.status_code in {502, 503, 504}:
-            raise UploadError(_with_cold_start_hint(
-                translate("The backend is temporarily unavailable (HTTP {status}).", language,
-                          status=str(response.status_code)), language,
-            ))
         raise UploadError(fallback)
 
     if isinstance(payload, dict):
@@ -256,16 +268,17 @@ def ask_sales_question(
             timeout=SALES_TIMEOUT_SECONDS,
             allow_redirects=False,
         )
-    except APIConfigurationError as error:
-        raise AnalystRequestError(translate(str(error), display_language)) from None
+    except APIConfigurationError:
+        raise AnalystRequestError(translate(SYSTEM_UNAVAILABLE, display_language)) from None
     except requests.Timeout:
         raise AnalystRequestError(_with_cold_start_hint(
-            translate("The request timed out.", display_language), display_language,
+            translate("The request timed out. Please try again.", display_language), display_language,
         ), outcome="temporary_service_error", code="frontend_timeout", stage="transport") from None
     except requests.RequestException:
-        raise AnalystRequestError(_with_cold_start_hint(
-            translate("Could not reach the backend.", display_language), display_language,
-        ), outcome="temporary_service_error", code="backend_unreachable", stage="transport") from None
+        raise AnalystRequestError(
+            translate(RETRY_CONNECTION, display_language),
+            outcome="temporary_service_error", code="backend_unreachable", stage="transport",
+        ) from None
 
     try:
         payload = response.json()
@@ -278,8 +291,10 @@ def ask_sales_question(
             "stage": response.headers.get("X-Analysis-Stage"),
             "path": response.headers.get("X-Analysis-Path"),
         }
-        fallback = translate("The AI request failed (HTTP {status}).", display_language,
-                             status=str(response.status_code))
+        unavailable = response.status_code >= 500
+        fallback = _unavailable(response, display_language) if unavailable else translate(
+            "We couldn't answer your question. Please try again.", display_language,
+        )
         if response.status_code == 401:
             raise AnalystRequestError(translate(
                 "API access was denied. Check the application configuration.", display_language,
@@ -311,11 +326,8 @@ def ask_sales_question(
             raise AnalystRequestError(
                 localize_api_detail(detail, display_language, fallback), outcome=outcome, **diagnostics,
             )
-        if response.status_code in {502, 503, 504}:
-            raise AnalystRequestError(_with_cold_start_hint(
-                translate("The backend is temporarily unavailable (HTTP {status}).", display_language,
-                          status=str(response.status_code)), display_language,
-            ), outcome="temporary_service_error", **diagnostics)
+        if unavailable:
+            raise AnalystRequestError(fallback, outcome="temporary_service_error", **diagnostics)
         raise AnalystRequestError(fallback, **diagnostics)
 
     if isinstance(payload, dict) and isinstance(payload.get("answer"), str):
@@ -334,7 +346,7 @@ def ask_knowledge_question(
     question: str, language: Language, *, context: list[str] | None = None,
 ) -> KnowledgeReply:
     """Submit a policy question through the authenticated backend."""
-    unavailable = translate("The Knowledge Assistant is temporarily unavailable.", language)
+    unavailable = "The Knowledge Assistant is temporarily unavailable. Please try again later."
     body: dict[str, str | list[str]] = {"question": question, "language": language}
     if context:
         body["context"] = context
@@ -359,12 +371,16 @@ def ask_knowledge_question(
                 ))
             raise KnowledgeRequestError(translate("Too many AI requests. Try again shortly.", language))
         if response.status_code != 200:
-            raise KnowledgeRequestError(unavailable)
+            raise KnowledgeRequestError(_unavailable(response, language, unavailable))
         payload = response.json()
-    except APIConfigurationError as error:
-        raise KnowledgeRequestError(translate(str(error), language)) from None
+    except APIConfigurationError:
+        raise KnowledgeRequestError(translate(SYSTEM_UNAVAILABLE, language)) from None
+    except requests.Timeout:
+        raise KnowledgeRequestError(_with_cold_start_hint(
+            translate("The request timed out. Please try again.", language), language,
+        )) from None
     except requests.RequestException:
-        raise KnowledgeRequestError(_with_cold_start_hint(unavailable, language)) from None
+        raise KnowledgeRequestError(translate(RETRY_CONNECTION, language)) from None
 
     if (
         isinstance(payload, dict)

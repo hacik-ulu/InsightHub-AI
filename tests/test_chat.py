@@ -33,7 +33,6 @@ def test_histories_survive_reruns_and_are_independent(monkeypatch):
 
     post.side_effect = respond
     monkeypatch.setattr("requests.post", post)
-    monkeypatch.setattr("frontend.app.is_backend_online", lambda: True)
     ui = AppTest.from_string("from frontend.app import main\nmain()").run()
 
     _open_page(ui, "AI Data Analyst")

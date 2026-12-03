@@ -5,7 +5,6 @@ from functools import partial
 import streamlit as st
 
 from frontend.ai_analyst import render_ai_analyst
-from frontend.api_client import is_backend_online
 from frontend.data_quality import render_data_quality
 from frontend.knowledge import render_knowledge
 from frontend.sales_analytics import render_sales_analytics
@@ -63,12 +62,6 @@ def main() -> None:
             translate("Language", language), tuple(LANGUAGE_OPTIONS),
             format_func=LANGUAGE_OPTIONS.__getitem__, key=LANGUAGE_KEY,
         )
-        with st.container(key="sidebar-status", border=True):
-            if is_backend_online():
-                st.badge(translate("Backend: Online", language), color="green", icon=":material/cloud_done:")
-            else:
-                st.badge(translate("Backend: Offline", language), color="red", icon=":material/cloud_off:")
-
     selected_page.run()
 
 

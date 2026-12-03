@@ -127,7 +127,7 @@ def test_workspace_language_persists_and_localizes_existing_report(
     ui, post = dashboard
     assert ui.sidebar.selectbox[0].value == "en"
     assert ui.subheader[0].value == "Data Quality"
-    assert any("Backend: Online" in item.value for item in ui.sidebar.markdown)
+    assert not any("Backend:" in item.value for item in ui.sidebar.markdown)
     sample = SAMPLE_DATA / "retail_sales.csv"
     ui.file_uploader[0].set_value((sample.name, sample.read_bytes(), "text/csv")).run()
     ui.button[0].click().run()
@@ -136,7 +136,7 @@ def test_workspace_language_persists_and_localizes_existing_report(
     assert not ui.exception
     assert ui.subheader[0].value == "Veri Kalitesi"
     assert ui.button[0].label == "Veriyi Analiz Et"
-    assert any("API: Çevrimiçi" in item.value for item in ui.sidebar.markdown)
+    assert not any("API:" in item.value for item in ui.sidebar.markdown)
     assert {metric.label: metric.value for metric in ui.metric}["Veri Kalitesi Puanı"] == "%100,00"
     preview = ui.dataframe[0].proto.arrow_data
     assert pa.types.is_decimal(pa.ipc.open_stream(preview.data).schema.field("unit_price").type)

@@ -20,14 +20,14 @@ UPLOAD_NAME = "retail_sales_invalid.csv"
 def data_quality_app(monkeypatch: pytest.MonkeyPatch) -> Iterator[tuple[AppTest, Mock]]:
     with TestClient(app) as backend:
         monkeypatch.setattr(
-            requests, "get", lambda *_args, **_kwargs: backend.get("/health")
+            "requests.get", lambda *_args, **_kwargs: backend.get("/health")
         )
         post = Mock(
             side_effect=lambda _url, **kwargs: backend.post(
                 "/upload", files=kwargs["files"], headers=kwargs["headers"],
             )
         )
-        monkeypatch.setattr(requests, "post", post)
+        monkeypatch.setattr("requests.post", post)
         streamlit_app = AppTest.from_file(str(ROOT / "frontend" / "app.py")).run()
         assert not streamlit_app.exception
         yield streamlit_app, post
@@ -85,7 +85,7 @@ def test_analyzes_csv_and_keeps_report_until_file_changes(
     ("content", "failure", "message"),
     [
         (b"order_id\n1\n", None, "Missing required columns"),
-        (b"sample", requests.ConnectionError(), "Could not reach the backend"),
+        (b"sample", requests.ConnectionError(), "Check your connection and try again."),
     ],
 )
 def test_shows_analysis_errors_without_crashing(

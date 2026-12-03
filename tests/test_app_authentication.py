@@ -4,11 +4,10 @@ from pathlib import Path
 from unittest.mock import Mock
 
 import pytest
-import requests
 from fastapi.testclient import TestClient
 from httpx2 import Response
 
-from backend import ai_analyst, ai_rate_limit, database, upload
+from backend import ai_analyst, database
 from backend.main import app
 from frontend import api_client
 
@@ -26,7 +25,7 @@ def operations(monkeypatch: pytest.MonkeyPatch) -> tuple[Mock, Mock]:
     ))
     save = Mock()
     monkeypatch.setattr(ai_analyst, "classify_question", classify)
-    monkeypatch.setattr(upload, "save_sales", save)
+    monkeypatch.setattr("backend.upload.save_sales", save)
     return classify, save
 
 
@@ -57,7 +56,7 @@ def test_invalid_credentials_are_denied_before_any_work(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     rate_check = Mock(side_effect=AssertionError("Rate limiter should not be called"))
-    monkeypatch.setattr(ai_rate_limit.limiter, "retry_after", rate_check)
+    monkeypatch.setattr("backend.ai_rate_limit.limiter", Mock(retry_after=rate_check))
     headers = {
         "missing": [],
         "wrong": [("X-App-Key", "incorrect-value")],
@@ -97,7 +96,7 @@ def test_frontend_sends_key_server_side_and_masks_unauthorized_response(
     backend = Mock()
     backend.return_value.status_code = 401
     backend.return_value.json.return_value = {"detail": app_access_key}
-    monkeypatch.setattr(requests, "post", backend)
+    monkeypatch.setattr("requests.post", backend)
 
     with pytest.raises(api_client.AnalystRequestError, match="API access was denied") as error:
         api_client.ask_sales_question(QUESTION["question"])
@@ -105,8 +104,8 @@ def test_frontend_sends_key_server_side_and_masks_unauthorized_response(
     assert backend.call_args.kwargs["headers"] == {"X-App-Key": app_access_key}
 
     monkeypatch.delenv("APP_ACCESS_KEY")
-    with pytest.raises(api_client.UploadError, match="not configured"):
+    with pytest.raises(api_client.UploadError, match="temporarily unavailable"):
         api_client.upload_sales_csv("sales.csv", CSV)
-    with pytest.raises(api_client.AnalystRequestError, match="not configured"):
+    with pytest.raises(api_client.AnalystRequestError, match="temporarily unavailable"):
         api_client.ask_sales_question(QUESTION["question"])
     backend.assert_called_once()

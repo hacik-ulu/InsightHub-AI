@@ -76,11 +76,11 @@ _TURKISH = {
     "The policy documents do not contain enough information to answer this question.":
         "Politika dokümanlarında bu soruyu yanıtlamak için yeterli bilgi bulunmuyor.",
     "The Knowledge Assistant is temporarily unavailable.": "Bilgi Asistanı geçici olarak kullanılamıyor.",
+    "The Knowledge Assistant is temporarily unavailable. Please try again later.":
+        "Bilgi Asistanı geçici olarak kullanılamıyor. Lütfen daha sonra tekrar deneyin.",
     "Language": "Dil",
     "Business Intelligence": "İş Zekâsı",
     "Workspace": "Çalışma Alanı",
-    "Backend: Online": "API: Çevrimiçi",
-    "Backend: Offline": "API: Çevrimdışı",
     "Data Quality": "Veri Kalitesi",
     "Validate sales records before they enter your analytics.":
         "Satış kayıtlarını analize almadan önce doğrulayın.",
@@ -172,14 +172,18 @@ _TURKISH = {
     "API access is not configured on the frontend.": "Arayüzde API erişimi yapılandırılmamış.",
     "API access is not configured.": "API erişimi yapılandırılmamış.",
     "API access was denied. Check the application configuration.": "API erişimi reddedildi. Uygulama yapılandırmasını kontrol edin.",
-    "The upload timed out.": "Dosya yükleme zaman aşımına uğradı.",
-    "The request timed out.": "İstek zaman aşımına uğradı.",
-    "Could not reach the backend.": "API’ye bağlanılamadı.",
-    "The backend may be waking up. Wait a minute, then try again.":
-        "API başlatılıyor olabilir. Bir dakika sonra tekrar deneyin.",
-    "The backend is temporarily unavailable (HTTP {status}).": "API geçici olarak kullanılamıyor (HTTP {status}).",
-    "The analysis failed (HTTP {status}).": "Analiz başarısız oldu (HTTP {status}).",
-    "The AI request failed (HTTP {status}).": "Yapay zekâ isteği başarısız oldu (HTTP {status}).",
+    "The upload timed out. Please try again.": "Dosya yükleme tamamlanamadı. Lütfen tekrar deneyin.",
+    "The request timed out. Please try again.": "Bekleme süresi doldu. Lütfen tekrar deneyin.",
+    "Could not reach the system. Check your connection and try again.":
+        "Sisteme ulaşılamadı. Bağlantınızı kontrol edip tekrar deneyin.",
+    "The system may still be getting ready. Wait a moment, then try again.":
+        "Sistem hazırlanıyor olabilir. Biraz bekleyip tekrar deneyin.",
+    "The system is temporarily unavailable. Please try again later.":
+        "Sistem geçici olarak kullanılamıyor. Lütfen daha sonra tekrar deneyin.",
+    "We couldn't process your file. Check the file and try again.":
+        "Dosyanız işlenemedi. Dosyayı kontrol edip tekrar deneyin.",
+    "We couldn't answer your question. Please try again.":
+        "Sorunuz yanıtlanamadı. Lütfen tekrar deneyin.",
     "The backend returned an unexpected analysis response.": "API beklenmeyen bir analiz yanıtı döndürdü.",
     "The backend returned an unexpected answer.": "API beklenmeyen bir yanıt döndürdü.",
     "Too many AI requests. Try again shortly.": "Çok fazla yapay zekâ isteği gönderildi. Biraz sonra tekrar deneyin.",
@@ -294,6 +298,11 @@ _INTENT_MESSAGES = {
 }
 _DEFAULT_INTENT = "This question is not supported. Ask about revenue, best-selling products, or sales trends."
 _LEGACY_DETAILS = {
+    "Set API_BASE_URL to the deployed backend HTTPS URL.": "The system is temporarily unavailable. Please try again later.",
+    "API access is not configured on the frontend.": "The system is temporarily unavailable. Please try again later.",
+    "API access is not configured.": "The system is temporarily unavailable. Please try again later.",
+    "The AI analyst configuration is unavailable.": "The system is temporarily unavailable. Please try again later.",
+    "The AI analyst requires GEMINI_API_KEY on the backend.": "The system is temporarily unavailable. Please try again later.",
     "Satış verilerinde maliyet ve gider bilgileri bulunmadığından net kârı hesaplayamıyorum. Toplam ciroyu analiz edebilirim.":
         "I cannot calculate net profit because sales data does not include costs and expenses. I can analyze total revenue.",
 }
@@ -367,16 +376,17 @@ def translate(message: str, language: Language, **values: str) -> str:
 
 def localize_api_detail(detail: str, language: Language, fallback: str) -> str:
     """Translate known API details and fall back safely for unknown messages."""
+    detail = next((key for key, value in _TURKISH.items() if value == detail), detail)
     detail = _LEGACY_DETAILS.get(detail, detail)
-    if language == "en":
-        return detail
-    if detail in _TURKISH or detail in _TURKISH.values():
+    if detail in _TURKISH:
         return translate(detail, language)
     prefix = "Missing required columns: "
     if detail.startswith(prefix):
         columns = detail.removeprefix(prefix).split(", ")
+        if any(column not in COLUMN_LABELS for column in columns):
+            return fallback
         labels = [
-            f"{translate(COLUMN_LABELS[column], language)} ({column})" if column in COLUMN_LABELS else column
+            f"{translate(COLUMN_LABELS[column], language)} ({column})" if language == "tr" else column
             for column in columns
         ]
         return translate("Missing required columns: {columns}", language, columns=", ".join(labels))
