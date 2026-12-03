@@ -12,6 +12,7 @@ KNOWLEDGE_REPLY = {"status": "answered", "answer": "Stored excerpt", "sources": 
 ANALYST_REPLY = {
     "answer": "Computed result",
     "analysis": {"status": "ok", "currency": "TRY", "rows": [], "truncated": False},
+    "conversation_token": "server-issued-scope",
 }
 
 
@@ -38,9 +39,11 @@ def test_histories_survive_reruns_and_are_independent(monkeypatch):
     _open_page(ui, "AI Data Analyst")
     ui.chat_input[0].set_value("January 2025 revenue?").run()
     ui.chat_input[0].set_value("And February?").run()
-    assert post.call_args.kwargs["json"] == {
-        "question": "And February?", "language": "en", "context": ["January 2025 revenue?"],
-    }
+    body = post.call_args.kwargs["json"]
+    assert set(body) == {"question", "language", "conversation"}
+    assert body["question"] == "And February?"
+    session_id = post.call_args_list[0].kwargs["json"]["conversation"]["session_id"]
+    assert body["conversation"] == {"session_id": session_id, "token": "server-issued-scope"}
     assert [message.proto.name for message in ui.chat_message] == ["user", "assistant"] * 2
     assert [item.value for item in ui.text] == [
         "January 2025 revenue?", "Computed result", "And February?", "Computed result",
@@ -58,6 +61,9 @@ def test_histories_survive_reruns_and_are_independent(monkeypatch):
 
     ui.chat_input[0].set_value("What were total sales?").run()
     assert "context" not in post.call_args.kwargs["json"]
+    new_conversation = post.call_args.kwargs["json"]["conversation"]
+    assert new_conversation["session_id"] != session_id
+    assert "token" not in new_conversation
     _open_page(ui, "Knowledge Assistant")
     assert len(ui.chat_message) == 2
     assert post.call_count == 4

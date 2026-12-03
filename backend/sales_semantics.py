@@ -1,6 +1,7 @@
 """Business definitions and allowlists for the sales dataset."""
 
 from dataclasses import dataclass
+from decimal import Decimal, localcontext
 from typing import Literal
 
 from sqlalchemy import func
@@ -25,38 +26,75 @@ FIELDS = {
 }
 LABEL_DIMENSIONS = {"product": "product_name", "category": "category", "region": "region"}
 TIME_DIMENSIONS = ("day", "month", "quarter", "half_year", "year")
-UNAVAILABLE = "Profit, margin, costs, expenses, forecasts, customer metrics and inventory levels"
+ORDER_VALUE_FIELDS = ("quantity", "unit_price")
+DIMENSIONS: tuple[Dimension, ...] = (
+    "product", "category", "region", "day", "month", "quarter", "half_year", "year",
+)
+UNAVAILABLE = "Profit, margin, costs, expenses, returns, refunds, forecasts, customer and inventory metrics"
 
 
 @dataclass(frozen=True)
 class Measure:
-    label: str
-    aggregation: str
+    english: str
+    turkish: str
+    aggregation: Literal["sum", "distinct", "avg", "avg_order", "min", "max", "share"]
     field: str
-    formula: str
+    definition: str
     unit: Literal["money", "count", "percent"]
+    grain: Literal["order"] = "order"
+    allowed_dimensions: tuple[Dimension, ...] = DIMENSIONS
+    empty: Literal["no_matching_records"] = "no_matching_records"
 
 
 MEASURES: dict[MeasureName, Measure] = {
-    "revenue": Measure("Total Revenue", "sum", "order_value", "SUM(quantity × unit_price)", "money"),
-    "units_sold": Measure("Units Sold", "sum", "quantity", "SUM(quantity)", "count"),
-    "order_count": Measure("Total Orders", "distinct", "order_id", "COUNT(DISTINCT order_id)", "count"),
-    "product_count": Measure("Distinct products", "distinct", "product_name", "COUNT(DISTINCT product_name)", "count"),
-    "average_order_value": Measure("Average Order Value", "avg", "order_value", "AVG(quantity × unit_price)", "money"),
-    "min_order_value": Measure("Minimum order value", "min", "order_value", "MIN(quantity × unit_price)", "money"),
-    "max_order_value": Measure("Maximum order value", "max", "order_value", "MAX(quantity × unit_price)", "money"),
-    "average_unit_price": Measure("Average selling price", "avg", "unit_price", "AVG(unit_price), unweighted by units", "money"),
-    "min_unit_price": Measure("Minimum selling price", "min", "unit_price", "MIN(unit_price)", "money"),
-    "max_unit_price": Measure("Maximum selling price", "max", "unit_price", "MAX(unit_price)", "money"),
-    "revenue_share": Measure("Revenue share", "share", "order_value", "group revenue / filtered revenue × 100", "percent"),
-    "units_share": Measure("Units sold share", "share", "quantity", "group units / filtered units × 100", "percent"),
+    "revenue": Measure("Revenue", "Ciro", "sum", "order_value", "sum of quantity × unit price", "money"),
+    "units_sold": Measure("Units Sold", "Satış Adedi", "sum", "quantity", "sum of quantity", "count"),
+    "order_count": Measure("Order Count", "Sipariş Sayısı", "distinct", "order_id", "distinct order IDs", "count"),
+    "product_count": Measure(
+        "Distinct products", "Farklı ürün sayısı", "distinct", "product_name", "distinct product names", "count",
+    ),
+    "average_order_value": Measure(
+        "Average Order Value", "Ortalama Sipariş Tutarı", "avg_order", "order_value", "revenue / orders", "money",
+    ),
+    "min_order_value": Measure(
+        "Minimum order value", "En düşük sipariş tutarı", "min", "order_value", "smallest order value", "money",
+    ),
+    "max_order_value": Measure(
+        "Maximum order value", "En yüksek sipariş tutarı", "max", "order_value", "largest order value", "money",
+    ),
+    "average_unit_price": Measure(
+        "Average selling price", "Ortalama satış fiyatı", "avg", "unit_price",
+        "mean unit price across order records, unweighted by quantity", "money",
+    ),
+    "min_unit_price": Measure(
+        "Minimum selling price", "En düşük satış fiyatı", "min", "unit_price", "lowest unit price", "money",
+    ),
+    "max_unit_price": Measure(
+        "Maximum selling price", "En yüksek satış fiyatı", "max", "unit_price", "highest unit price", "money",
+    ),
+    "revenue_share": Measure(
+        "Revenue share", "Ciro payı", "share", "order_value", "selected revenue / filtered revenue × 100", "percent",
+    ),
+    "units_share": Measure(
+        "Units sold share", "Satış adedi payı", "share", "quantity", "selected units / filtered units × 100", "percent",
+    ),
 }
+
+
+def average_order_value(revenue: Decimal, orders: int | Decimal) -> Decimal | None:
+    """Return the order-level business average before display rounding."""
+    if not orders:
+        return None
+    with localcontext() as context:
+        context.prec = max(40, len(revenue.as_tuple().digits) + len(str(orders)) + 12)
+        return revenue / orders
 
 
 def field_expression(source: FromClause, field: str) -> ColumnElement:
     """Build an expression only for an internally declared field."""
     if field == "order_value":
-        return source.c.quantity * source.c.unit_price
+        quantity, unit_price = ORDER_VALUE_FIELDS
+        return source.c[quantity] * source.c[unit_price]
     return source.c[field]
 
 
@@ -66,6 +104,10 @@ def measure_expression(source: FromClause, name: MeasureName) -> ColumnElement:
     field = field_expression(source, measure.field)
     if measure.aggregation == "distinct":
         return func.count(field.distinct())
+    if measure.aggregation == "avg_order":
+        return measure_expression(source, "revenue") / func.nullif(
+            measure_expression(source, "order_count"), 0,
+        )
     if measure.aggregation == "share":
         grouped = func.sum(field)
         return grouped * 100 / func.nullif(func.sum(grouped).over(), 0)
@@ -75,11 +117,13 @@ def measure_expression(source: FromClause, name: MeasureName) -> ColumnElement:
 
 def planner_catalog() -> str:
     """Describe capabilities without supplying data, credentials, or SQL access."""
-    fields = "; ".join(f"{name}: {meaning}" for name, meaning in FIELDS.items())
-    measures = "; ".join(f"{name}: {measure.formula}" for name, measure in MEASURES.items())
+    measures = "; ".join(
+        f"{name} ({measure.english} / {measure.turkish}): {measure.definition}"
+        for name, measure in MEASURES.items()
+    )
     return (
-        f"Sales fields: {fields}. Measures: {measures}. "
-        f"Dimensions: {', '.join((*LABEL_DIMENSIONS, *TIME_DIMENSIONS))}. "
+        f"{FIELDS['order_id']}. Unit prices and money measures are in TRY. Measures: {measures}. "
+        f"Dimensions: {', '.join(DIMENSIONS)}. "
         f"Numeric filters: quantity, unit_price, order_value (quantity × unit_price). "
         f"Unavailable: {UNAVAILABLE}."
     )

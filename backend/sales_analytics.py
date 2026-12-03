@@ -6,6 +6,8 @@ from typing import TypedDict
 
 import pandas as pd
 
+from .sales_semantics import MEASURES, ORDER_VALUE_FIELDS, average_order_value
+
 Money = float | str
 RevenueRow = dict[str, Money]
 
@@ -37,21 +39,20 @@ def calculate_sales_analytics(cleaned: pd.DataFrame) -> SalesAnalytics:
             "top_products": [],
         }
 
+    quantity_field, price_field = ORDER_VALUE_FIELDS
     revenue = pd.Series(
         [
             int(quantity) * Decimal(str(price))
             for quantity, price in zip(
-                cleaned["quantity"], cleaned["unit_price"], strict=True
+                cleaned[quantity_field], cleaned[price_field], strict=True
             )
         ],
         index=cleaned.index,
         dtype=object,
     )
     total_revenue = revenue.sum()
-    total_orders = int(cleaned["order_id"].nunique())
-    average_order_value = (
-        total_revenue / total_orders if total_orders else Decimal(0)
-    )
+    total_orders = int(cleaned[MEASURES["order_count"].field].nunique())
+    order_average = average_order_value(total_revenue, total_orders)
     months = cleaned["order_date"].dt.strftime("%Y-%m")
     product_revenue = revenue.groupby(cleaned["product_name"], sort=True).sum()
     top_products = product_revenue.sort_values(
@@ -62,8 +63,8 @@ def calculate_sales_analytics(cleaned: pd.DataFrame) -> SalesAnalytics:
         "currency": "TRY",
         "total_revenue": _money(total_revenue),
         "total_orders": total_orders,
-        "units_sold": sum(int(quantity) for quantity in cleaned["quantity"]),
-        "average_order_value": _money(average_order_value),
+        "units_sold": sum(int(quantity) for quantity in cleaned[MEASURES["units_sold"].field]),
+        "average_order_value": _money(order_average if order_average is not None else Decimal(0)),
         "monthly_revenue": _revenue_rows(
             revenue.groupby(months, sort=True).sum(), "month"
         ),

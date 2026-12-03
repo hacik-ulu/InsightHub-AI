@@ -20,3 +20,5 @@ services:
         sync: false
       - key: APP_ACCESS_KEY
         sync: false
+      - key: SALES_STATE_SIGNING_KEY
+        sync: false

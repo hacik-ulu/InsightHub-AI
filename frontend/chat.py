@@ -40,9 +40,11 @@ def recent_questions(turns: Sequence[ChatTurn]) -> list[str]:
     return selected[::-1]
 
 
-def _clear_chat(history_key: str, input_key: str) -> None:
+def _clear_chat(history_key: str, input_key: str, reset: Callable[[], None] | None) -> None:
     st.session_state[history_key] = []
     st.session_state[input_key] = ""
+    if reset is not None:
+        reset()
 
 
 def _render_assistant[Reply](
@@ -65,6 +67,9 @@ def render_chat[Reply](
     loading: str,
     ask: AskQuestion[Reply],
     show_reply: Callable[[Reply, Language, Language], None],
+    *,
+    use_question_history: bool = True,
+    reset: Callable[[], None] | None = None,
 ) -> None:
     """Render one page's conversation and submit only explicit chat input events."""
     history_key = f"{page}_chat_history"
@@ -73,7 +78,7 @@ def render_chat[Reply](
     with st.container(border=True, key=f"{page}-question"):
         st.button(
             translate("New Chat", language), key=f"{page}_new_chat", icon=":material/add_comment:",
-            on_click=_clear_chat, args=(history_key, input_key),
+            on_click=_clear_chat, args=(history_key, input_key, reset),
         )
         with st.expander(translate("Example questions", language)):
             for index, example in enumerate(examples):
@@ -102,7 +107,8 @@ def render_chat[Reply](
             with st.chat_message("assistant"):
                 try:
                     with st.spinner(translate(loading, language)):
-                        turn.reply = ask(question, language, context=recent_questions(turns))
+                        context = recent_questions(turns) if use_question_history else []
+                        turn.reply = ask(question, language, context=context)
                 except ChatRequestError as error:
                     turn.error = str(error)
                     turn.outcome = error.outcome

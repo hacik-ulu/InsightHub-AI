@@ -14,20 +14,38 @@ LANGUAGE_OPTIONS: dict[Language, str] = {"en": "English (EN)", "tr": "Türkçe (
 
 # English text is also the lookup key for existing API error details.
 _TURKISH = {
-    "Distinct products": "Farklı ürün sayısı",
-    "Minimum order value": "En düşük sipariş tutarı",
-    "Maximum order value": "En yüksek sipariş tutarı",
-    "Average selling price": "Ortalama satış fiyatı",
-    "Minimum selling price": "En düşük satış fiyatı",
-    "Maximum selling price": "En yüksek satış fiyatı",
-    "Revenue share": "Ciro payı",
-    "Units sold share": "Satış adedi payı",
+    **{measure.english: measure.turkish for measure in MEASURES.values()},
+    "Which matching name did you mean?": "Bu adlardan hangisini kastettiniz?",
+    "Which total should the percentage use?": "Yüzdeyi hangi toplam üzerinden hesaplayayım?",
+    "This sales conversation is invalid. Start a new chat.": "Bu satış oturumu geçersiz. Yeni bir sohbet başlatın.",
+    "The clarification expired. Please ask the question again.": "Netleştirme süresi doldu. Lütfen sorunuzu yeniden yazın.",
+    "The sales conversation is temporarily unavailable.": "Satış sohbeti geçici olarak kullanılamıyor.",
+    "The sales database timed out. Try again.": "Satış veritabanı zaman aşımına uğradı. Tekrar deneyin.",
+    "Order value": "Sipariş tutarı",
+    "Stored sales span {first} through {last}.": "Kayıtlı satışlar {first} ile {last} arasındadır.",
+    "The sales dataset has no dated records.": "Satış veri setinde tarihli kayıt yok.",
+    "The requested period extends outside the stored date range.":
+        "İstenen dönem kayıtlı tarih aralığının dışına taşıyor.",
+    "The revenue share uses {amount} in total revenue across the filtered scope.":
+        "Ciro payı, filtrelenen kapsamdaki {amount} toplam ciro üzerinden hesaplandı.",
+    "The units share uses {amount} units sold across the filtered scope.":
+        "Adet payı, filtrelenen kapsamda satılan toplam {amount} adet üzerinden hesaplandı.",
+    "Units share is undefined because total units sold is zero.":
+        "Toplam satış adedi sıfır olduğundan adet payı hesaplanamıyor.",
+    "{current} is compared with {baseline}.":
+        "{current}, baz alınan {baseline} ile karşılaştırıldı.",
+    "The percentage uses the baseline {metric} of {amount}.":
+        "Yüzde hesabında baz alınan {metric} değeri {amount}.",
+    "The table shows {count} result rows.": "Tabloda {count} sonuç satırı gösteriliyor.",
+    "The table shows only {count} rows. Add a filter to narrow the result.":
+        "Tabloda yalnızca {count} satır gösteriliyor. Sonucu daraltmak için filtre ekleyin.",
     "Day": "Gün",
     "Quarter": "Çeyrek",
     "Half-year": "Yarıyıl",
     "Unusual change": "Olağan dışı değişim",
     "First period: {first}. Last period: {last}.": "İlk dönem: {first}. Son dönem: {last}.",
     "{metric}: {change} compared with the baseline period or group.": "{metric}: İlk döneme veya gruba göre fark {change}.",
+    "Percentage change is undefined at a zero baseline.": "Başlangıç değeri sıfır olduğundan yüzde değişim hesaplanamaz.",
     "{count} observed periods showed an unusual change in {metric}.": "{count} dönemde {metric} için olağan dışı değişim görüldü.",
     "No unusual change was flagged in {metric} over the periods shown.": "Gösterilen dönemlerde {metric} için olağan dışı değişim işaretlenmedi.",
     "There are too few adjacent periods to assess unusual changes.": "Olağan dışı değişimleri değerlendirmek için yeterli ardışık dönem yok.",
@@ -100,15 +118,12 @@ _TURKISH = {
         "Bu rapor için satış analizi yok. Dosyayı Veri Kalitesi sayfasında tekrar analiz edin.",
     "Total Revenue": "Toplam Ciro",
     "Total Orders": "Toplam Sipariş",
-    "Units Sold": "Satış Adedi",
-    "Average Order Value": "Ortalama Sipariş Tutarı",
     "A revenue value exceeds the chart range. See the totals above.":
         "Bir ciro değeri grafik aralığını aşıyor. Yukarıdaki toplamları inceleyin.",
     "Monthly Revenue": "Aylık Ciro",
     "Revenue by Category": "Kategoriye Göre Ciro",
     "Revenue by Region": "Bölgeye Göre Ciro",
     "Top 5 Products": "Ciroya Göre İlk 5 Ürün",
-    "Revenue": "Ciro",
     "Revenue (TRY)": "Ciro (TRY)",
     "AI Data Analyst": "Yapay Zekâ Veri Analisti",
     "Ask about saved sales in Turkish or English.": "Kayıtlı satışlar hakkında Türkçe veya İngilizce soru sorun.",
@@ -207,7 +222,6 @@ _TURKISH = {
     "months": "ay",
     "years": "yıl",
     "Bottom {count} {groups} by revenue": "Ciroya göre en düşük {count} {groups}",
-    "Order Count": "Sipariş Sayısı",
     "Period": "Dönem",
     "Year": "Yıl",
     "{month} (all saved years)": "{month} (kayıtlı tüm yıllar)",
@@ -219,13 +233,12 @@ _TURKISH = {
 }
 
 COLUMN_LABELS = {
-    **{name: measure.label for name, measure in MEASURES.items()},
+    **{name: measure.english for name, measure in MEASURES.items()},
     "order_id": "Order ID", "order_date": "Order date", "product_name": "Product",
     "category": "Category", "region": "Region", "quantity": "Units",
-    "unit_price": "Unit price", "units_sold": "Units Sold", "revenue": "Revenue",
+    "unit_price": "Unit price",
     "month": "Month", "total_revenue": "Total Revenue", "percentage_share": "Share (%)",
-    "year": "Year", "period": "Period", "order_count": "Order Count",
-    "average_order_value": "Average Order Value",
+    "year": "Year", "period": "Period",
     "day": "Day", "quarter": "Quarter", "half_year": "Half-year", "anomaly_change": "Unusual change",
 }
 MEASURE_UNITS = {name: measure.unit for name, measure in MEASURES.items()}
@@ -270,6 +283,8 @@ _INTENT_MESSAGES = {
     "metric_required": "Which metric should I use: revenue, units sold, order count, or average order value?",
     "period_required": "Which month, year, or date range should I analyze?",
     "comparison_targets_required": "Which two groups or periods would you like to compare?",
+    "entity_required": "Which matching name did you mean?",
+    "denominator_required": "Which total should the percentage use?",
     "net_profit": (
         "Sales data does not include costs and expenses. I cannot calculate profit or profit margin, or report product cost. "
         "I can rank products by revenue or units sold."
@@ -455,6 +470,11 @@ def intent_message(reason: object, language: Language) -> str:
     return translate(key, language)
 
 
+def clarification_message(reason: str, options: Sequence[str], language: Language) -> str:
+    question = intent_message(reason, language)
+    return "\n".join([question, *(f"{index}. {option}" for index, option in enumerate(options, 1))])
+
+
 def _display_metric(value: str, metric: str, language: Language) -> str:
     if MEASURE_UNITS.get(metric) == "money":
         return format_currency(value, language)
@@ -477,6 +497,16 @@ def _with_scope(answer: str, plan: Mapping[str, object], language: Language) -> 
         values = plan.get(key)
         if isinstance(values, list):
             scope.append(", ".join(localize_label(field, value, language) for value in values))
+    semantic = plan.get("semantic")
+    if isinstance(semantic, Mapping):
+        operators = {"eq": "=", "gt": ">", "gte": "≥", "lt": "<", "lte": "≤"}
+        for item in semantic.get("numeric_filters", []):
+            field = item["field"]
+            label = translate(COLUMN_LABELS.get(field, "Order value"), language)
+            value = str(item["value"])
+            if field in {"unit_price", "order_value"}:
+                value = f"{value} TRY"
+            scope.append(f"{label} {operators[item['operator']]} {value}")
     if plan.get("start_date") is not None:
         scope.append(format_period(f"{plan['start_date']}/{plan['end_date']}", language))
     elif isinstance(month, int):
@@ -566,17 +596,26 @@ def _semantic_answer(
             names = ", ".join(_display_group(next(iter(rows[0])), str(value), language) for value in missing)
             return translate("There are no sales records for {names} to complete the comparison.", language, names=names)
         findings = []
+        percentage_only = spec.get("comparison_change") == "percent"
         for name, change in changes.items():
             difference = change.get("difference")
-            if isinstance(difference, str):
+            percent = change.get("percentage_change")
+            if percentage_only:
+                if not isinstance(percent, str):
+                    if change.get("zero_baseline"):
+                        findings.append(translate("Percentage change is undefined at a zero baseline.", language))
+                    continue
+                amount = format_percent(percent, language)
+            elif isinstance(difference, str):
                 amount = _display_metric(difference, name, language)
-                percent = change.get("percentage_change")
                 if isinstance(percent, str):
                     amount += f" ({format_percent(percent, language)})"
-                findings.append(translate(
-                    "{metric}: {change} compared with the baseline period or group.", language,
-                    metric=translate(COLUMN_LABELS[name], language), change=amount,
-                ))
+            else:
+                continue
+            findings.append(translate(
+                "{metric}: {change} compared with the baseline period or group.", language,
+                metric=translate(COLUMN_LABELS[name], language), change=amount,
+            ))
         return _with_scope(" ".join(findings), plan, language)
     if anomaly_status:
         if anomaly_status == "insufficient_history":
@@ -601,7 +640,7 @@ def _semantic_answer(
     return _with_scope(answer, plan, language)
 
 
-def format_analysis_answer(
+def _base_analysis_answer(
     plan: Mapping[str, object], rows: Sequence[Mapping[str, str]], language: Language,
     *, outcome: str | None = None, comparison: Mapping[str, object] | None = None,
     changes: Mapping[str, Mapping[str, object]] | None = None, anomaly_status: str | None = None,
@@ -680,3 +719,64 @@ def format_analysis_answer(
         lead = _summary("breakdown", language, "revenue", label=label, amount=amount)
         return _with_scope(lead, plan, language)
     return translate("The revenue breakdown is in the table below.", language)
+
+
+def format_analysis_answer(
+    plan: Mapping[str, object], rows: Sequence[Mapping[str, str]], language: Language,
+    *, outcome: str | None = None, comparison: Mapping[str, object] | None = None,
+    changes: Mapping[str, Mapping[str, object]] | None = None, anomaly_status: str | None = None,
+    evidence: Mapping[str, object] | None = None, truncated: bool = False,
+) -> str:
+    """Render the result and its verified scope without a generation call."""
+    answer = _base_analysis_answer(
+        plan, rows, language, outcome=outcome, comparison=comparison,
+        changes=changes, anomaly_status=anomaly_status,
+    )
+    if evidence is None:
+        return answer
+    if not rows or anomaly_status or comparison or (changes and any(item.get("missing") for item in changes.values())):
+        answer = _with_scope(answer, plan, language)
+    notes = [answer]
+    if len(rows) == 2 and (comparison or changes):
+        field = next(iter(rows[0]))
+        baseline = _display_group(field, rows[0][field], language)
+        current = _display_group(field, rows[1][field], language)
+        notes.append(translate("{current} is compared with {baseline}.", language, current=current, baseline=baseline))
+        metrics = changes or ({str(plan.get("metric") or "revenue"): comparison} if comparison else {})
+        for metric, result in metrics.items():
+            if result.get("percentage_change") is not None and metric in rows[0]:
+                notes.append(translate(
+                    "The percentage uses the baseline {metric} of {amount}.", language,
+                    metric=translate(COLUMN_LABELS[metric], language),
+                    amount=_display_metric(rows[0][metric], metric, language),
+                ))
+    denominators = evidence.get("denominators")
+    if isinstance(denominators, Mapping):
+        for metric, message in (
+            ("revenue", "The revenue share uses {amount} in total revenue across the filtered scope."),
+            ("units_sold", "The units share uses {amount} units sold across the filtered scope."),
+        ):
+            value = denominators.get(metric)
+            if isinstance(value, str):
+                if Decimal(value).is_zero():
+                    warning = (
+                        "Revenue share is undefined because total revenue is zero." if metric == "revenue"
+                        else "Units share is undefined because total units sold is zero."
+                    )
+                    notes.append(translate(warning, language))
+                else:
+                    notes.append(translate(message, language, amount=_display_metric(value, metric, language)))
+    first, last = evidence.get("dataset_start"), evidence.get("dataset_end")
+    if isinstance(first, str) and isinstance(last, str):
+        notes.append(translate("Stored sales span {first} through {last}.", language, first=first, last=last))
+    else:
+        notes.append(translate("The sales dataset has no dated records.", language))
+    if evidence.get("outside_date_coverage"):
+        notes.append(translate("The requested period extends outside the stored date range.", language))
+    if truncated or (len(rows) > 1 and not (comparison or changes)):
+        message = (
+            "The table shows only {count} rows. Add a filter to narrow the result."
+            if truncated else "The table shows {count} result rows."
+        )
+        notes.append(translate(message, language, count=format_number(len(rows), language)))
+    return " ".join(notes)

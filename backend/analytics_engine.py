@@ -8,17 +8,19 @@ from statistics import median
 from typing import Literal
 
 from sqlalchemy import Integer, Select, case, cast, extract, func, literal, select, union_all
-from sqlalchemy.engine import RowMapping
+from sqlalchemy.engine import Connection, RowMapping
 from sqlalchemy.sql import ColumnElement, FromClause
 
 from localization import canonical_label, known_labels, lookup_labels
 
+from .analysis_runtime import execute_analysis_select
 from .analytics_plan import (
-    MAX_RESULT_ROWS, AnalysisResult, AnalysisStep, ComparisonResult, Group, Metric,
-    SemanticQuery, TimeScope,
+    MAX_RESULT_ROWS, AnalysisEvidence, AnalysisResult, AnalysisStep, ComparisonResult, Group, Metric,
+    CanonicalStep, LabelDimension, SemanticQuery, TimeScope, adapt_analysis_step,
 )
 from .sales_semantics import (
-    LABEL_DIMENSIONS, MEASURES, TIME_DIMENSIONS, Dimension, MeasureName, field_expression, measure_expression,
+    LABEL_DIMENSIONS, MEASURES, TIME_DIMENSIONS, Dimension, MeasureName, average_order_value,
+    field_expression, measure_expression,
 )
 from .sales_storage import Sale
 
@@ -32,9 +34,7 @@ LEGACY_GROUPS: dict[str, Group] = {
 }
 
 
-def _date_filters(scope: TimeScope) -> list[ColumnElement[bool]]:
-    if scope.start_date is not None:
-        return [SALES.c.order_date.between(scope.start_date, scope.end_date)]
+def _calendar_months(scope: TimeScope) -> tuple[int, int]:
     first, last = 1, 12
     if scope.month is not None:
         first = last = scope.month
@@ -42,10 +42,23 @@ def _date_filters(scope: TimeScope) -> list[ColumnElement[bool]]:
         first, last = 3 * scope.quarter - 2, 3 * scope.quarter
     elif scope.half_year is not None:
         first, last = 6 * scope.half_year - 5, 6 * scope.half_year
-    if scope.year is not None:
-        return [SALES.c.order_date.between(
-            date(scope.year, first, 1), date(scope.year, last, monthrange(scope.year, last)[1]),
-        )]
+    return first, last
+
+
+def _date_bounds(scope: TimeScope) -> tuple[date, date] | None:
+    if scope.start_date is not None and scope.end_date is not None:
+        return scope.start_date, scope.end_date
+    if scope.year is None:
+        return None
+    first, last = _calendar_months(scope)
+    return date(scope.year, first, 1), date(scope.year, last, monthrange(scope.year, last)[1])
+
+
+def _date_filters(scope: TimeScope) -> list[ColumnElement[bool]]:
+    bounds = _date_bounds(scope)
+    if bounds is not None:
+        return [SALES.c.order_date.between(*bounds)]
+    first, last = _calendar_months(scope)
     if (first, last) != (1, 12):
         return [extract("month", SALES.c.order_date).between(first, last)]
     return []
@@ -56,13 +69,43 @@ def _label_filter(clause: ColumnElement, group: str, values: Sequence[str]) -> C
     return func.lower(clause).in_([label.lower() for label in labels]) | clause.in_(labels)
 
 
-def _filters(plan: AnalysisStep, skip: str | None = None) -> list[ColumnElement[bool]]:
-    filters = _date_filters(plan)
-    for group, values in (
-        ("category", plan.categories), ("product", plan.products), ("region", plan.regions),
-    ):
-        if values is not None and group != skip:
-            filters.append(_label_filter(SALES.c[LABEL_COLUMNS[group]], group, values))
+def find_entity_candidates(
+    connection: Connection, dimension: LabelDimension, value: str, limit: int,
+) -> list[str]:
+    """Resolve catalog aliases and look up bounded exact or prefix matches."""
+    if len(lookup_labels(dimension, value)) > 1 or value in known_labels(dimension):
+        return [canonical_label(dimension, value)]
+    column = SALES.c[LABEL_COLUMNS[dimension]]
+    exact = _label_filter(column, dimension, [value])
+    matches = execute_analysis_select(
+        connection,
+        select(column, exact.label("exact_match")).distinct()
+        .where(func.length(column) <= 100, exact | column.istartswith(value, autoescape=True))
+        .order_by(exact.desc(), column).limit(limit + 1),
+    ).all()
+    exact_values = [label for label, is_exact in matches if is_exact]
+    candidates = exact_values or [label for label, _ in matches]
+    distinct = {}
+    for label in candidates:
+        canonical = canonical_label(dimension, label)
+        distinct.setdefault(canonical.casefold(), canonical)
+    return list(distinct.values())[:limit]
+
+
+def _filters(step: CanonicalStep) -> list[ColumnElement[bool]]:
+    filters = _date_filters(step.period)
+    filters.extend(
+        _label_filter(SALES.c[LABEL_COLUMNS[group]], group, values)
+        for group, values in step.label_filters.items()
+    )
+    operators = {
+        "eq": ColumnElement.__eq__, "gt": ColumnElement.__gt__, "gte": ColumnElement.__ge__,
+        "lt": ColumnElement.__lt__, "lte": ColumnElement.__le__,
+    }
+    filters.extend(
+        operators[item.operator](field_expression(SALES, item.field), item.value)
+        for item in step.numeric_filters
+    )
     return filters
 
 
@@ -83,159 +126,153 @@ def _group_columns(source: FromClause, group: Dimension | None) -> tuple[ColumnE
     return (year, month.label("month"))
 
 
-def _revenue(source: FromClause) -> ColumnElement:
-    return func.sum(source.c.quantity * source.c.unit_price).label("revenue")
-
-
 def _metric(plan: AnalysisStep) -> Metric:
     return "units_sold" if plan.operation == "top_product" else plan.metric or "revenue"
 
 
-def _aggregates(metric: Metric) -> tuple[list[ColumnElement], ColumnElement]:
-    """Provide the exact aggregate components and the SQL sorting expression."""
-    revenue = _revenue(SALES)
-    if metric == "units_sold":
-        units = func.sum(SALES.c.quantity).label("units_sold")
-        return [revenue, units], units
-    if metric in {"order_count", "average_order_value"}:
-        count = func.count(func.distinct(SALES.c.order_id)).label("order_count")
-        order = count if metric == "order_count" else revenue / func.nullif(count, 0)
-        return [revenue, count], order
-    if metric == "revenue_share":
-        total = func.sum(revenue).over().label("total_revenue")
-        return [revenue, total], revenue
-    return [revenue], revenue
+def _group_expressions(
+    source: FromClause, step: CanonicalStep,
+) -> dict[Dimension, tuple[ColumnElement, ...]]:
+    groups: dict[Dimension, tuple[ColumnElement, ...]] = {}
+    for group in step.dimensions:
+        columns = _group_columns(source, group)
+        known = known_labels(group) if step.label_grouping == "canonical" else ()
+        if known:
+            column = columns[0]
+            columns = (case(
+                *((_label_filter(column, group, [value]), value) for value in known),
+                else_=column,
+            ).label(LABEL_COLUMNS[group]),)
+        groups[group] = columns
+    return groups
 
 
-def _share_query(plan: AnalysisStep) -> Select:
-    """Use one filtered revenue population for the numerator and denominator."""
-    scoped = select(
-        SALES.c.order_date, SALES.c.category, SALES.c.product_name, SALES.c.region,
-        SALES.c.quantity, SALES.c.unit_price,
-    ).where(*_filters(plan)).cte("scoped_sales")
-    revenue = _revenue(scoped)
+def _ordering(
+    step: CanonicalStep, groups: dict[Dimension, tuple[ColumnElement, ...]],
+    measures: dict[MeasureName, ColumnElement],
+) -> tuple[ColumnElement, ...]:
+    columns = {**groups, **{key: (value,) for key, value in measures.items()}}
+    primary = tuple(
+        column.desc() if sort.direction == "desc" else column.asc()
+        for sort in step.order_by for column in columns[sort.key]
+    )
+    used = {sort.key for sort in step.order_by}
+    timeline: list[Dimension] = [key for key in groups if key in TIME_DIMENSIONS]
+    chronological = not primary and bool(timeline)
+    ties: list[Dimension] = [*timeline, *(key for key in groups if key not in TIME_DIMENSIONS)]
+    return primary + tuple(
+        column.desc() if chronological else column.asc()
+        for key in (ties if chronological else groups) if key not in used
+        for column in groups[key]
+    )
+
+
+def _share_query(step: CanonicalStep) -> Select:
+    """Calculate a selected numerator while retaining the entire filtered denominator."""
+    reference = step.reference
+    assert reference is not None
+    scoped = select(SALES).where(*_filters(step)).cte("scoped_sales")
+    revenue = measure_expression(scoped, "revenue")
     total = select(revenue).scalar_subquery().label("total_revenue")
-    if plan.region is not None:
-        labels = lookup_labels("region", plan.region)
+    if reference.region is not None:
+        region = reference.region
         selection = (
-            func.lower(scoped.c.region) == plan.region.lower()
-            if len(labels) == 1 else _label_filter(scoped.c.region, "region", labels)
+            func.lower(scoped.c.region) == region.lower()
+            if len(lookup_labels("region", region)) == 1
+            else _label_filter(scoped.c.region, "region", [region])
         )
-        return select(revenue, total).where(selection)
-    dimensions = _group_columns(scoped, plan.group_by)
-    direction = revenue.asc() if plan.sort == "asc" else revenue.desc()
+        return select(revenue.label("revenue"), total).where(selection)
+    groups = _group_expressions(scoped, step)
+    dimensions = [column for columns in groups.values() for column in columns]
     ranked = (
-        select(revenue).group_by(*dimensions).order_by(direction, *dimensions)
-        .limit(plan.top_n).subquery()
+        select(revenue.label("revenue")).group_by(*dimensions)
+        .order_by(*_ordering(step, groups, {"revenue": revenue, "revenue_share": revenue}))
+        .limit(step.limit).subquery()
     )
     return select(func.sum(ranked.c.revenue).label("revenue"), total)
 
 
-def _comparison_query(plan: AnalysisStep) -> Select:
-    """Compare two explicit targets without turning absent rows into zero."""
-    columns, _ = _aggregates(_metric(plan))
-    if plan.operation == "group_comparison":
-        group = plan.group_by
-        assert group is not None
-        targets = _comparison_targets(plan)
-        column = SALES.c[LABEL_COLUMNS[group]]
-        conditions = [[_label_filter(column, group, [label])] for label in targets]
-        scope = _filters(plan, skip=group)
+def _comparison_query(
+    step: CanonicalStep, columns: list[ColumnElement], filters: list[ColumnElement[bool]],
+) -> Select:
+    """Compare two explicit targets with the same shared filters."""
+    target = step.comparison
+    assert target is not None
+    if target.periods is not None:
+        scopes = [_date_filters(period) for period in target.periods]
     else:
-        assert plan.periods is not None
-        conditions = [_date_filters(period) for period in plan.periods]
-        scope = _filters(plan)
-    comparison = union_all(*(
-        select(literal(index).label("position"), *columns).select_from(SALES).where(*scope, *condition)
-        for index, condition in enumerate(conditions)
+        assert target.dimension is not None and target.values is not None
+        column = SALES.c[LABEL_COLUMNS[target.dimension]]
+        scopes = [[_label_filter(column, target.dimension, [value])] for value in target.values]
+    cohorts = union_all(*(
+        select(literal(index).label("position"), *columns)
+        .select_from(SALES).where(*filters, *scope)
+        for index, scope in enumerate(scopes)
     )).subquery()
-    return select(comparison).order_by(comparison.c.position)
+    return select(cohorts).order_by(cohorts.c.position)
 
 
-def _semantic_query(plan: AnalysisStep, spec: SemanticQuery) -> Select:
-    columns = {name: measure_expression(SALES, name).label(name) for name in spec.measures}
-    comparisons = {
-        "eq": ColumnElement.__eq__, "gt": ColumnElement.__gt__, "gte": ColumnElement.__ge__,
-        "lt": ColumnElement.__lt__, "lte": ColumnElement.__le__,
-    }
-    conditions = [
-        comparisons[item.operator](field_expression(SALES, item.field), item.value)
-        for item in spec.numeric_filters
-    ]
-    presence = func.count().label("matched")
-    if spec.comparison is not None:
-        target = spec.comparison
-        shared = _filters(plan)
-        if target.periods is not None:
-            scopes = [_date_filters(period) for period in target.periods]
-        else:
-            assert target.dimension is not None and target.values is not None
-            column = SALES.c[LABEL_COLUMNS[target.dimension]]
-            scopes = [[_label_filter(column, target.dimension, [value])] for value in target.values]
-        cohorts = union_all(*(
-            select(literal(index).label("position"), presence, *columns.values())
-            .select_from(SALES).where(*shared, *conditions, *scope)
-            for index, scope in enumerate(scopes)
-        )).subquery()
-        return select(cohorts).order_by(cohorts.c.position)
-
-    groups: dict[Dimension, tuple[ColumnElement, ...]] = {}
-    for group in spec.dimensions:
-        columns_for_group = _group_columns(SALES, group)
-        known = known_labels(group)
-        if known:
-            column = columns_for_group[0]
-            columns_for_group = (case(
-                *((_label_filter(column, group, [value]), value) for value in known), else_=column,
-            ).label(LABEL_COLUMNS[group]),)
-        groups[group] = columns_for_group
-    dimensions = [column for columns in groups.values() for column in columns]
-    query = select(*dimensions, presence, *columns.values()).select_from(SALES).where(
-        *_filters(plan), *conditions,
-    )
-    if dimensions:
-        query = query.group_by(*dimensions)
-        if spec.order_by is not None:
-            metric = columns[spec.order_by.measure]
-            query = query.order_by(metric.asc() if spec.order_by.direction == "asc" else metric.desc(), *dimensions)
-        elif any(group in TIME_DIMENSIONS for group in spec.dimensions):
-            timeline = next(group for group in spec.dimensions if group in TIME_DIMENSIONS)
-            time_columns = groups[timeline]
-            labels = [column for group, columns in groups.items() if group != timeline for column in columns]
-            query = query.order_by(*(column.desc() for column in time_columns), *(column.desc() for column in labels))
-        else:
-            query = query.order_by(*dimensions)
-    return query.limit(spec.limit or MAX_RESULT_ROWS + 1)
-
-
-def build_query(plan: AnalysisStep) -> Select:
-    """Combine dimensions, aggregates, filters and limits from the allowlists."""
-    if plan.operation in {"clarify", "unsupported"}:
-        raise ValueError("A non-analysis outcome cannot be queried.")
-    if plan.semantic is not None:
-        return _semantic_query(plan, plan.semantic)
-    if plan.operation == "percentage_share":
+def build_query(plan: AnalysisStep | CanonicalStep) -> Select:
+    """Compile a canonical step, adapting older callers at the boundary."""
+    if isinstance(plan, AnalysisStep):
+        if plan.operation in {"clarify", "unsupported"}:
+            raise ValueError("A non-analysis outcome cannot be queried.")
+        plan = adapt_analysis_step(plan)
+    if plan.reference is not None and plan.reference.selection != "each_group":
         return _share_query(plan)
-    if plan.operation in {"group_comparison", "period_comparison", "percentage_change"}:
-        return _comparison_query(plan)
 
-    group = LEGACY_GROUPS.get(plan.operation, plan.group_by)
-    dimensions = _group_columns(SALES, group)
-    columns, ranking = _aggregates(_metric(plan))
-    query = select(*dimensions, *columns).select_from(SALES).where(*_filters(plan))
+    measures: dict[MeasureName, ColumnElement] = {}
+    for name in plan.measures:
+        measures[name] = measure_expression(SALES, name).label(name)
+    columns = [func.count().label("matched"), *measures.values()]
+    if "average_order_value" in measures:
+        for name in ("revenue", "order_count"):
+            if name not in measures:
+                columns.append(measure_expression(SALES, name).label(name))
+    if "revenue_share" in measures:
+        columns.append(
+            func.sum(measure_expression(SALES, "revenue")).over().label("total_revenue"),
+        )
+    if "units_share" in measures:
+        columns.append(func.sum(measure_expression(SALES, "units_sold")).over().label("total_units"))
+    filters = _filters(plan)
+    if plan.comparison is not None:
+        return _comparison_query(plan, columns, filters)
+    groups = _group_expressions(SALES, plan)
+    dimensions = [column for group in groups.values() for column in group]
+    query = select(*dimensions, *columns).select_from(SALES).where(*filters)
     if dimensions:
-        query = query.group_by(*dimensions)
-        if plan.operation == "monthly_revenue":
-            query = query.order_by(*(column.desc() for column in dimensions))
-        elif plan.operation == "top_product":
-            query = query.order_by(ranking.desc(), columns[0].desc(), *dimensions)
-        elif group in {"month", "year"} and plan.sort is None and plan.operation == "aggregate":
-            # Keep the most recent periods in a bounded series, then reverse for display.
-            query = query.order_by(*(column.desc() for column in dimensions))
-        else:
-            query = query.order_by(ranking.asc() if plan.sort == "asc" else ranking.desc(), *dimensions)
-    limit = 1 if plan.operation == "top_product" else plan.top_n or MAX_RESULT_ROWS + 1
-    return query.limit(limit)
+        query = query.group_by(*dimensions).order_by(*_ordering(plan, groups, measures))
+    return query.limit(plan.limit or MAX_RESULT_ROWS + 1)
+
+
+def read_date_coverage(connection: Connection) -> tuple[date | None, date | None]:
+    """Read the observed date bounds in the same snapshot as the analysis."""
+    first, last = execute_analysis_select(
+        connection, select(func.min(SALES.c.order_date), func.max(SALES.c.order_date)),
+    ).one()
+    return first, last
+
+
+def build_evidence(
+    step: CanonicalStep, records: Sequence[RowMapping], coverage: tuple[date | None, date | None],
+) -> AnalysisEvidence:
+    first, last = coverage
+    scopes = step.comparison.periods if step.comparison and step.comparison.periods else [step.period]
+    outside = first is not None and last is not None and any(
+        bounds[0] < first or bounds[1] > last
+        for scope in scopes if (bounds := _date_bounds(scope)) is not None
+    )
+    evidence = AnalysisEvidence(
+        dataset_start=first, dataset_end=last, outside_date_coverage=outside,
+    )
+    if records and step.reference is not None:
+        row = records[0]
+        if row.get("total_revenue") is not None:
+            evidence.denominators["revenue"] = _formatted(_decimal(row["total_revenue"]), "revenue")
+        if row.get("total_units") is not None:
+            evidence.denominators["units_sold"] = _formatted(_decimal(row["total_units"]), "units_sold")
+    return evidence
 
 
 def _ratio(numerator: Decimal, denominator: Decimal, scale: int = 1) -> Decimal:
@@ -253,16 +290,14 @@ def _decimal(value: object) -> Decimal:
 
 
 def _raw_value(record: RowMapping, metric: Metric) -> Decimal | None:
-    # SUM is NULL without matching rows, while COUNT returns zero.
-    if record["revenue"] is None:
+    if "matched" in record and not record["matched"]:
         return None
-    revenue = _decimal(record["revenue"])
     if metric == "average_order_value":
         count = _decimal(record["order_count"])
-        return _ratio(revenue, count) if count else None
+        return average_order_value(_decimal(record["revenue"]), count)
     if metric == "revenue_share":
-        total = _decimal(record["total_revenue"]) if record["total_revenue"] is not None else Decimal(0)
-        return _ratio(revenue, total, scale=100) if total else None
+        revenue, total = record["revenue"], record["total_revenue"]
+        return _ratio(_decimal(revenue), _decimal(total), scale=100) if revenue is not None and total else None
     return _decimal(record[metric])
 
 
@@ -372,7 +407,8 @@ def _semantic_comparison(
     changes: dict[MeasureName, ComparisonResult] = {
         name: comparison_summary(
             _decimal(populated[0][name]), _decimal(populated[1][name]),
-            "order_count" if MEASURES[name].unit == "count" else name, include_percent=True,
+            "order_count" if MEASURES[name].unit == "count" else name,
+            include_percent=spec.comparison_change != "absolute",
         ) if len(populated) == 2 else ComparisonResult(missing=missing)
         for name in spec.measures
     }

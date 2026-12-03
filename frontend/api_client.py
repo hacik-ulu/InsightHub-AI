@@ -8,12 +8,14 @@ from urllib.parse import urlsplit
 
 import requests
 
+from conversation import SALES_READ_TIMEOUT_SECONDS, SalesConversation
 from localization import DEFAULT_LANGUAGE, Language, format_number, intent_message, localize_api_detail, translate
 
 DEFAULT_API_BASE_URL = "http://127.0.0.1:8000"
 HEALTH_TIMEOUT_SECONDS = 2.0
 UPLOAD_TIMEOUT_SECONDS = (2.0, 30.0)
 ASK_TIMEOUT_SECONDS = (2.0, 30.0)
+SALES_TIMEOUT_SECONDS = (2.0, SALES_READ_TIMEOUT_SECONDS)
 CONTEXTUAL_KNOWLEDGE_TIMEOUT_SECONDS = (2.0, 40.0)
 
 
@@ -57,6 +59,14 @@ class ChatRequestError(Exception):
 class AnalystRequestError(ChatRequestError):
     """An AI Analyst request failure."""
 
+    def __init__(
+        self, message: str, *, outcome: str | None = None, code: str | None = None,
+        stage: str | None = None, path: str | None = None,
+    ) -> None:
+        super().__init__(message, outcome=outcome)
+        self.code = code
+        self.stage = stage
+        self.path = path
 
 class APIConfigurationError(ValueError):
     """The deployed frontend has no usable backend URL."""
@@ -72,6 +82,7 @@ class AnalystResult(TypedDict):
     comparison: NotRequired[Mapping[str, object]]
     changes: NotRequired[Mapping[str, Mapping[str, object]]]
     anomaly_status: NotRequired[str]
+    evidence: NotRequired[Mapping[str, object]]
 
 
 class AnalystReply(TypedDict):
@@ -79,6 +90,13 @@ class AnalystReply(TypedDict):
     answer: str
     analysis: AnalystResult
     additional_analyses: NotRequired[list[AnalystResult]]
+    conversation_token: NotRequired[str]
+    clarification: NotRequired["SalesClarification"]
+
+
+class SalesClarification(TypedDict):
+    reason: str
+    options: list[str]
 
 
 class KnowledgeSource(TypedDict):
@@ -219,20 +237,23 @@ def upload_sales_csv(
 
 def ask_sales_question(
     question: str, language: Language | None = None, *, context: list[str] | None = None,
+    conversation: SalesConversation | None = None,
 ) -> AnalystReply:
     """Submit a sales question to FastAPI and return its grounded answer."""
     display_language = language or DEFAULT_LANGUAGE
-    body: dict[str, str | list[str]] = {"question": question}
+    body: dict[str, object] = {"question": question}
     if language is not None:
         body["language"] = language
-    if context:
+    if conversation is not None:
+        body["conversation"] = conversation.model_dump(mode="json", exclude_none=True)
+    elif context:
         body["context"] = context
     try:
         response = requests.post(
             f"{_api_base_url()}/ai/ask",
             json=body,
             headers=_app_access_headers(),
-            timeout=ASK_TIMEOUT_SECONDS,
+            timeout=SALES_TIMEOUT_SECONDS,
             allow_redirects=False,
         )
     except APIConfigurationError as error:
@@ -240,11 +261,11 @@ def ask_sales_question(
     except requests.Timeout:
         raise AnalystRequestError(_with_cold_start_hint(
             translate("The request timed out.", display_language), display_language,
-        ), outcome="temporary_service_error") from None
+        ), outcome="temporary_service_error", code="frontend_timeout", stage="transport") from None
     except requests.RequestException:
         raise AnalystRequestError(_with_cold_start_hint(
             translate("Could not reach the backend.", display_language), display_language,
-        ), outcome="temporary_service_error") from None
+        ), outcome="temporary_service_error", code="backend_unreachable", stage="transport") from None
 
     try:
         payload = response.json()
@@ -252,26 +273,33 @@ def ask_sales_question(
         payload = None
 
     if response.status_code != 200:
+        diagnostics = {
+            "code": response.headers.get("X-Analysis-Code"),
+            "stage": response.headers.get("X-Analysis-Stage"),
+            "path": response.headers.get("X-Analysis-Path"),
+        }
         fallback = translate("The AI request failed (HTTP {status}).", display_language,
                              status=str(response.status_code))
         if response.status_code == 401:
             raise AnalystRequestError(translate(
                 "API access was denied. Check the application configuration.", display_language,
-            ))
+            ), **diagnostics)
         if response.status_code == 429:
             seconds = response.headers.get("Retry-After", "")
             if seconds.isascii() and seconds.isdecimal() and len(seconds) <= 6:
                 raise AnalystRequestError(translate(
                     "Too many AI requests. Try again in {seconds} seconds.", display_language,
                     seconds=format_number(seconds, display_language),
-                ))
-            raise AnalystRequestError(translate("Too many AI requests. Try again shortly.", display_language))
+                ), **diagnostics)
+            raise AnalystRequestError(
+                translate("Too many AI requests. Try again shortly.", display_language), **diagnostics,
+            )
         detail = payload.get("detail") if isinstance(payload, dict) else None
         if response.status_code == 422 and isinstance(detail, list):
             raise AnalystRequestError(translate(
                 "Enter a valid sales question of up to 500 characters and choose English or Turkish.",
                 display_language,
-            ), outcome="invalid_request")
+            ), outcome="invalid_request", **diagnostics)
         if response.status_code in {422, 502, 503, 504} and isinstance(detail, str):
             outcome = response.headers.get("X-Analysis-Outcome")
             if not outcome:
@@ -281,14 +309,14 @@ def ask_sales_question(
             elif outcome == "unsupported":
                 fallback = intent_message(None, display_language)
             raise AnalystRequestError(
-                localize_api_detail(detail, display_language, fallback), outcome=outcome,
+                localize_api_detail(detail, display_language, fallback), outcome=outcome, **diagnostics,
             )
         if response.status_code in {502, 503, 504}:
             raise AnalystRequestError(_with_cold_start_hint(
                 translate("The backend is temporarily unavailable (HTTP {status}).", display_language,
                           status=str(response.status_code)), display_language,
-            ), outcome="temporary_service_error")
-        raise AnalystRequestError(fallback)
+            ), outcome="temporary_service_error", **diagnostics)
+        raise AnalystRequestError(fallback, **diagnostics)
 
     if isinstance(payload, dict) and isinstance(payload.get("answer"), str):
         analysis = payload.get("analysis")

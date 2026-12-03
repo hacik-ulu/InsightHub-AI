@@ -239,9 +239,11 @@ the actual service URLs once the services are created.
    | `DATABASE_URL` | Your Neon PostgreSQL connection URL |
    | `GEMINI_API_KEY` | Your Gemini Developer API key |
    | `APP_ACCESS_KEY` | The shared application key used by Streamlit |
+   | `SALES_STATE_SIGNING_KEY` | A separate backend-only URL-safe secret generated from at least 32 random bytes |
 
 2. Supply the secret values through Render's environment settings. For an
-   existing Render service, add `APP_ACCESS_KEY` in the dashboard. Render
+   existing Render service, add `APP_ACCESS_KEY` and `SALES_STATE_SIGNING_KEY`
+   in the dashboard. Use the same signing key on all API replicas. Render
    provides `PORT` automatically. The backend reads secrets from environment
    variables in production and keeps local `.env` support for development.
 3. Confirm that the target database already has the `sales` table. For a new
@@ -260,8 +262,8 @@ the actual service URLs once the services are created.
    `streamlit_app.py` as the entry point and select Python 3.12 in Advanced settings.
 2. Add these top-level values in Advanced settings → Secrets. Set the same
    `APP_ACCESS_KEY` as on Render. Streamlit reads it on the server and sends it
-   only to the protected endpoints. The database URL and Gemini key belong
-   in Render.
+   only to the protected endpoints. The database URL, Gemini key and sales
+   signing key belong in Render.
 
    ```toml
    APP_ENV = "production"

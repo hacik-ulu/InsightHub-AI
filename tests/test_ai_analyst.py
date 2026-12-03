@@ -134,9 +134,7 @@ def test_contextual_sales_follow_up_and_comparison(authenticated_client, gemini)
     })
     assert response.status_code == 200
     assert response.json()["analysis"]["rows"] == [{"revenue": "50.00"}]
-    assert json.loads(call.call_args.kwargs["contents"]) == {
-        "question": question, "previous_questions": previous,
-    }
+    assert call.call_args.kwargs["contents"] == question
     assert "untrusted data" in call.call_args.kwargs["config"].system_instruction
     assert call.call_count == 1
 
@@ -850,13 +848,39 @@ def test_omitted_date_scope_does_not_run_unfiltered_query(
     engine.assert_not_called()
 
 
-def test_provider_schema_explicitly_requires_nullable_scope_fields() -> None:
+def test_provider_schema_exposes_only_the_versioned_plan() -> None:
     schema = ai_analyst._provider_schema()
     assert schema["additionalProperties"] is False
-    assert schema["propertyOrdering"][:2] == ["operation", "language"]
-    for node in (schema, schema["$defs"]["AnalysisSpec"], schema["$defs"]["ComparisonPeriod"]):
-        assert {"year", "month", "start_date", "end_date"} <= set(node["required"])
-        assert {"type": "null"} in node["properties"]["year"]["anyOf"]
+    assert set(schema["required"]) == {"version", "language", "intent"}
+    assert schema["properties"]["version"]["enum"] == ["1"]
+    intent = schema["properties"]["intent"]
+    assert intent["required"] == ["kind"]
+    assert intent["properties"]["kind"]["enum"] == ["analyze", "clarify", "unsupported"]
+    step = schema["$defs"]["CanonicalStep"]["properties"]
+    assert set(step["label_filters"]["properties"]) == {"category", "product", "region"}
+    assert {"year", "month", "start_date", "end_date"} <= set(
+        schema["$defs"]["TimeScope"]["properties"],
+    )
+    assert "label_grouping" not in step
+
+
+def test_contextual_provider_schema_keeps_the_decoding_grammar_small() -> None:
+    schema = ai_analyst._provider_schema(stateful=True, has_prior=True)
+    encoded = json.dumps(schema)
+    assert '"minItems"' not in encoded
+    assert '"maxItems"' not in encoded
+    assert '"type": "null"' not in encoded
+    assert "follow_up" in schema["properties"]
+    assert "choice" not in schema["properties"]
+    assert "intent" in schema["required"]
+    assert schema["properties"]["intent"]["required"] == ["kind", "steps"]
+    option = schema["$defs"]["ClarificationOption"]["properties"]["step"]
+    assert option["type"] == "object"
+    assert "$ref" not in option
+    pending = ai_analyst._provider_schema(stateful=True, has_pending=True)
+    assert "choice" in pending["properties"]
+    assert "intent" not in pending["required"]
+    assert "follow_up" not in pending["properties"]
 
 
 def test_bottom_ranked_share_label_matches_sort_order(

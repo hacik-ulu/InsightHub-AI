@@ -1,15 +1,18 @@
 """Streamlit page for questions about sales saved in PostgreSQL."""
 
 from collections.abc import Mapping
+from uuid import uuid4
 
 import pandas as pd
 import streamlit as st
 
-from frontend.api_client import AnalystReply, AnalystResult, ask_sales_question
+from conversation import SalesConversation
+from frontend.api_client import AnalystReply, AnalystRequestError, AnalystResult, ask_sales_question
 from frontend.chat import render_chat
 from frontend.ui import current_language, localized_table, page_heading
 from localization import (
-    ANALYSIS_SEPARATOR, COLUMN_LABELS, MEASURE_UNITS, Language, format_analysis_answer, format_period, translate,
+    ANALYSIS_SEPARATOR, COLUMN_LABELS, MEASURE_UNITS, Language, clarification_message,
+    format_analysis_answer, format_period, translate,
 )
 
 EXAMPLES = (
@@ -18,12 +21,16 @@ EXAMPLES = (
     "Which are the top 3 categories by revenue?",
     "What percentage of total revenue comes from Marmara?",
 )
+SALES_SESSION_KEY = "analyst_sales_session"
 
 
 def _display_answer(reply: AnalystReply, language: Language, original_language: Language) -> str:
     """Use the authoritative API answer and relocalize complete cached evidence."""
     if language == original_language:
         return reply["answer"]
+    clarification = reply.get("clarification")
+    if clarification:
+        return clarification_message(clarification["reason"], clarification["options"], language)
     answers = []
     for item in [reply["analysis"], *reply.get("additional_analyses", [])]:
         plan = item.get("plan")
@@ -36,6 +43,7 @@ def _display_answer(reply: AnalystReply, language: Language, original_language: 
         answers.append(format_analysis_answer(
             plan, item["rows"], language, outcome=item.get("outcome"), comparison=comparison,
             changes=item.get("changes"), anomaly_status=item.get("anomaly_status"),
+            evidence=item.get("evidence"), truncated=item.get("truncated", False),
         ))
     return ANALYSIS_SEPARATOR.join(answers)
 
@@ -55,19 +63,21 @@ def _render_analysis(result: AnalystResult, language: Language) -> None:
             and not spec.get("order_by")
         ):
             grain, measure = dimensions[0], spec["measures"][0]
-            chart = pd.DataFrame({
-                "period": [format_period(row[grain], language) for row in rows],
-                "value": [float(row[measure]) for row in rows],
-            })
-            st.vega_lite_chart(chart, {
-                "mark": {"type": "line", "point": True},
-                "encoding": {
-                    "x": {"field": "period", "type": "ordinal", "sort": None,
-                          "title": translate(COLUMN_LABELS[grain], language)},
-                    "y": {"field": "value", "type": "quantitative",
-                          "title": translate(COLUMN_LABELS[measure], language)},
-                },
-            })
+            observed = [row for row in rows if grain in row and measure in row]
+            if len(observed) > 1:
+                chart = pd.DataFrame({
+                    "period": [format_period(row[grain], language) for row in observed],
+                    "value": [float(row[measure]) for row in observed],
+                })
+                st.vega_lite_chart(chart, {
+                    "mark": {"type": "line", "point": True},
+                    "encoding": {
+                        "x": {"field": "period", "type": "ordinal", "sort": None,
+                              "title": translate(COLUMN_LABELS[grain], language)},
+                        "y": {"field": "value", "type": "quantitative",
+                              "title": translate(COLUMN_LABELS[measure], language)},
+                    },
+                })
     localized_table(
         result["rows"], language, units=units,
         column_config={key: translate(label, language) for key, label in COLUMN_LABELS.items()},
@@ -81,8 +91,31 @@ def _render_reply(reply: AnalystReply, language: Language, original_language: La
     for result in results:
         if result["rows"]:
             _render_analysis(result, language)
-        if result.get("truncated"):
+        if result.get("truncated") and not result.get("evidence"):
             st.caption(translate("Only 50 groups are shown. Add a filter to narrow the result.", language))
+
+
+def _ask_in_session(question: str, language: Language, *, context: list[str]) -> AnalystReply:
+    session = st.session_state.get(SALES_SESSION_KEY)
+    if session is None:
+        session = SalesConversation(session_id=uuid4())
+        st.session_state[SALES_SESSION_KEY] = session
+    try:
+        reply = ask_sales_question(question, language, conversation=session)
+    except AnalystRequestError as error:
+        if error.code == "sales_state_expired":
+            st.session_state.pop(SALES_SESSION_KEY, None)
+        raise
+    token = reply.get("conversation_token")
+    if isinstance(token, str):
+        st.session_state[SALES_SESSION_KEY] = SalesConversation(
+            session_id=session.session_id, token=token,
+        )
+    return reply
+
+
+def _reset_session() -> None:
+    st.session_state.pop(SALES_SESSION_KEY, None)
 
 
 def render_ai_analyst() -> None:
@@ -94,5 +127,5 @@ def render_ai_analyst() -> None:
     )
     render_chat(
         "analyst", language, EXAMPLES, "What was total revenue?", "Analyzing your question…",
-        ask_sales_question, _render_reply,
+        _ask_in_session, _render_reply, use_question_history=False, reset=_reset_session,
     )

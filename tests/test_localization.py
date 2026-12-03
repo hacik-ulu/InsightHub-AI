@@ -70,6 +70,25 @@ def test_connection_and_upload_errors_use_selected_language(monkeypatch: pytest.
         api_client.upload_sales_csv("sales.csv", b"invalid", "tr")
 
 
+def test_sales_client_distinguishes_database_timeout_from_transport_timeout(monkeypatch):
+    response = Mock(status_code=504, headers={
+        "X-Analysis-Code": "database_timeout", "X-Analysis-Stage": "db",
+    })
+    response.json.return_value = {"detail": "The sales database timed out. Try again."}
+    post = Mock(side_effect=[response, requests.ReadTimeout("private details")])
+    monkeypatch.setattr("requests.post", post)
+    with pytest.raises(api_client.AnalystRequestError) as database_error:
+        api_client.ask_sales_question("Revenue?", "tr")
+    assert database_error.value.code == "database_timeout"
+    assert database_error.value.stage == "db"
+    assert "veritabanı zaman aşımına uğradı" in str(database_error.value)
+    with pytest.raises(api_client.AnalystRequestError) as transport_error:
+        api_client.ask_sales_question("Revenue?", "tr")
+    assert transport_error.value.code == "frontend_timeout"
+    assert transport_error.value.stage == "transport"
+    assert post.call_args.kwargs["timeout"] == (2.0, 30)
+
+
 def test_legacy_comparison_payload_does_not_replace_authoritative_answer() -> None:
     reply: AnalystReply = {
         "question": "Compare revenue in two regions", "answer": "Fark: 25,00 ₺.",
