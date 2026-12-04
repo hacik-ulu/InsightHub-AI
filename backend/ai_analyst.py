@@ -43,12 +43,12 @@ from .deployment import is_production
 from .missing_sales_metrics import missing_metric_language
 from .sales_conversation import (
     MAX_STEPS, ExplicitScope, ExpiredSalesClarification, PendingClarification, PlannedTurn, SalesState,
-    SalesStateConfigurationError, apply_follow_up, choose_option, directive_from_payload,
+    SalesStateConfigurationError, apply_follow_up, calendar_only_edit, choose_option, directive_from_payload,
     executed_state, explicit_scope, independent_question, issue_sales_state, match_choice, ranking_choices,
-    read_sales_state, resolve_entities, verify_scope,
+    read_sales_state, resolve_entities, scoped_month_total, verify_scope,
 )
 from .sales_intent import INTENT_INSTRUCTION, QueryIntent, SalesIntent, compile_intent, provider_schema as _provider_schema
-from .sales_semantics import planner_catalog
+from .sales_semantics import LABEL_GROUP_TERMS, planner_catalog
 
 GEMINI_MODEL = "gemini-3.5-flash-lite"
 MAX_PLAN_BYTES = 32768
@@ -331,12 +331,15 @@ def _validate_provider_plan(
         raise _invalid_plan(PlanIssue("format", "provider_invalid_json", "plan", repairable=False)) from None
     if isinstance(decoded, dict) and decoded.get("version") == "2":
         try:
-            intent = SalesIntent.model_validate_json(payload)
-            intent = _restore_direct_intent(question, intent, state or SalesState())
-            if intent.source is not None and independent_question(question):
-                intent = intent.model_copy(update={"source": None})
+            current_state = state or SalesState()
+            requested = explicit_scope(question, current_state)
+            _normalize_unbounded_rank(decoded, requested)
+            intent = SalesIntent.model_validate_json(json.dumps(decoded))
             if len(intent.queries) + len(intent.unresolved) > MAX_STEPS:
                 raise _invalid_plan(PlanIssue("budget", "plan_budget_exceeded", "queries", repairable=False))
+            intent = _restore_direct_intent(question, intent, current_state, requested)
+            if intent.source is not None and (independent_question(question) or requested.all_groups and requested.sort_direction):
+                intent = intent.model_copy(update={"source": None})
             if intent.action == "analyze" and (intent.unresolved or len(intent.queries) > 1):
                 return _compile_partial_turn(question, intent, state or SalesState())
             native = compile_intent(intent, state or SalesState())
@@ -377,8 +380,49 @@ def _validate_provider_plan(
     raise _invalid_plan(issue)
 
 
-def _restore_direct_intent(question: str, intent: SalesIntent, state: SalesState) -> SalesIntent:
-    scope = explicit_scope(question, state)
+def _normalize_unbounded_rank(decoded: dict, scope: ExplicitScope) -> None:
+    """Remove a made-up provider limit before the explicit Top-N budget check."""
+    queries = decoded.get("queries")
+    if not scope.all_groups or not isinstance(queries, list) or len(queries) != 1:
+        return
+    query = queries[0]
+    if not isinstance(query, dict) or query.get("share") == "combined_ranking":
+        return
+    dimensions = query.get("dimensions")
+    if not isinstance(dimensions, list) or len(dimensions) != len(scope.all_groups) or not all(
+        any(isinstance(dimension, str) and dimension.casefold() in LABEL_GROUP_TERMS[group] for dimension in dimensions)
+        for group in scope.all_groups
+    ):
+        return
+    ranking = query.get("ranking")
+    if isinstance(ranking, dict) and (ranking.get("by") or ranking.get("direction") or scope.sort_direction):
+        if scope.sort_direction:
+            ranking.setdefault("direction", scope.sort_direction)
+        if len(scope.measures) == 1:
+            ranking.setdefault("by", next(iter(scope.measures)))
+        ranking.pop("limit", None)
+    elif query.get("sort_by") or query.get("sort"):
+        query.pop("limit", None)
+
+
+def _restore_direct_intent(question: str, intent: SalesIntent, state: SalesState, scope: ExplicitScope) -> SalesIntent:
+    edit = calendar_only_edit(question) if state.prior else None
+    if edit and intent.action in {"analyze", "clarify"} and not intent.unresolved and len(intent.queries) <= 1:
+        if len(state.prior) != 1 or (state.prior[0].period.start_date and edit.year is None):
+            reason = "metric_required" if len(state.prior) != 1 else "period_required"
+            return SalesIntent(version="2", language=intent.language, action="clarify", reason=reason)
+        if state.prior[0].comparison is not None:
+            return SalesIntent(version="2", language=intent.language, action="clarify", reason="comparison_targets_required")
+        return SalesIntent(
+            version="2", language=intent.language, action="analyze", source=1, queries=[QueryIntent(period=edit)],
+        )
+    if intent.action in {"analyze", "clarify"} and not intent.unresolved:
+        total = scoped_month_total(question, scope)
+        if total is not None:
+            return SalesIntent(
+                version="2", language=intent.language, action="analyze",
+                queries=[QueryIntent(measures=total.measures, period=total.period, filters=total.label_filters)],
+            )
     if scope.same_period and not scope.months and len(state.prior) == 1 and len(intent.queries) <= 1:
         if intent.action == "analyze" or (intent.action == "clarify" and intent.reason == "period_required"):
             return intent.model_copy(update={

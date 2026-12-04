@@ -21,7 +21,7 @@ from .analytics_plan import (
     ClarificationReason, ClarifyIntent, Label, LabelDimension, TimeScope,
 )
 from .deployment import is_production
-from .sales_semantics import LABEL_DIMENSIONS, MEASURES, MeasureName, measure_terms
+from .sales_semantics import LABEL_DIMENSIONS, LABEL_GROUP_TERMS, MEASURES, MeasureName, measure_terms
 
 MAX_STEPS = 1 + MAX_ADDITIONAL_ANALYSES
 MAX_CHOICES = 4
@@ -174,7 +174,10 @@ def _mentioned_measures(words: list[str]) -> set[MeasureName]:
         ((tuple(_words(term)), name) for name in MEASURES for term in measure_terms(name)),
         key=lambda item: len(item[0]), reverse=True,
     )
-    remaining = [_stems(word) | {word.removesuffix(suffix) for suffix in ("su", "sı", "si", "sü")} for word in words]
+    remaining = [
+        _stems(word) | {word.removesuffix(suffix) for suffix in ("su", "sı", "si", "sü", "ini", "ını", "unu", "ünü")}
+        for word in words
+    ]
     result = set()
     for term, name in terms:
         for index in range(len(words) - len(term) + 1):
@@ -191,6 +194,75 @@ def independent_question(question: str) -> bool:
     return not continuation.intersection(words) and bool(_mentioned_measures(words))
 
 
+def calendar_only_edit(question: str) -> TimeScope | None:
+    """Identify a standalone month fragment without consuming other edits."""
+    words = _words(question)
+    calendar = {
+        _words(name)[0]: month for language in ("tr", "en")
+        for month, name in enumerate(month_names(language), 1)
+    }
+    fillers = {"peki", "ya", "için", "ayında", "ayı", "and", "what", "how", "about", "in", "for", "please"}
+    months: set[int] = set()
+    years: set[int] = set()
+    for word in words:
+        if word in fillers:
+            continue
+        if len(word) == 4 and word.isascii() and word.isdecimal() and 1900 <= int(word) <= 2199:
+            years.add(int(word))
+            continue
+        candidates = {calendar[stem] for stem in _stems(word) if stem in calendar}
+        if not candidates or (word == "may" and "May" not in question and not {"in", "for", "about"}.intersection(words)):
+            return None
+        months.update(candidates)
+    if len(months) != 1 or len(years) > 1:
+        return None
+    return TimeScope(**({"year": next(iter(years))} if years else {}), month=next(iter(months)))
+
+
+def scoped_month_total(question: str, scope: "ExplicitScope") -> CanonicalStep | None:
+    """Recognize a fully specified monthly aggregate using the catalog."""
+    if (
+        len(scope.months) != 1 or len(scope.measures) != 1 or not scope.labels
+        or scope.is_share or scope.has_exclusion or scope.comparison_targets or scope.parts
+        or any(len(mentions) != 1 or len(mentions[0]) != 1 for mentions in scope.labels.values())
+    ):
+        return None
+    words = _words(question)
+    years = {int(word) for word in words if word.isascii() and word.isdecimal() and len(word) == 4}
+    if len(years) != 1 or not 1900 <= next(iter(years)) <= 2199:
+        return None
+    year, month, measure = next(iter(years)), next(iter(scope.months)), next(iter(scope.measures))
+    filters: dict[LabelDimension, list[str]] = {
+        dimension: [mentions[0][0]] for dimension, mentions in scope.labels.items()
+    }
+    terms = {
+        *measure_terms(measure), month_names("en")[month - 1], month_names("tr")[month - 1],
+        *(alias for dimension, names in filters.items() for alias in lookup_labels(dimension, names[0])),
+        *(term for dimension in filters for term in LABEL_GROUP_TERMS[dimension]),
+        str(year), "what", "was", "is", "the", "in", "for", "of", "how", "much", "show",
+        "total", "ayında", "ayı", "ayının", "yılında", "yılının", "ne", "kadar", "nedir", "toplam", "için",
+    }
+    phrases = sorted((_words(term) for term in terms), key=len, reverse=True)
+    variants = [
+        _stems(word) | {word.removesuffix(suffix) for suffix in ("su", "sı", "si", "sü", "sinin", "sının")}
+        for word in words
+    ]
+    offset = 0
+    while offset < len(words):
+        match = next((
+            phrase for phrase in phrases if len(phrase) <= len(words) - offset
+            and all(word in candidates for word, candidates in zip(
+                phrase, variants[offset:offset + len(phrase)], strict=True,
+            ))
+        ), None)
+        if not match:
+            return None
+        offset += len(match)
+    return CanonicalStep(
+        measures=[measure], period=TimeScope(year=year, month=month), label_filters=filters,
+    )
+
+
 @dataclass(frozen=True)
 class ExplicitScope:
     labels: dict[LabelDimension, list[tuple[str, ...]]]
@@ -200,6 +272,7 @@ class ExplicitScope:
     is_share: bool
     same_period: bool
     all_groups: set[str]
+    sort_direction: Literal["asc", "desc"] | None
     comparison_targets: tuple[LabelDimension, list[str]] | None
     parts: tuple["ExplicitScope", ...] = ()
 
@@ -258,17 +331,13 @@ def explicit_scope(question: str, state: SalesState, *, split_parts: bool = True
         )
     }
     parts = tuple(part.strip() for part in question.translate(str.maketrans(",;?\n", "||||")).split("|") if part.strip())
-    group_terms = {
-        "region": {"region", "regions", "bölge", "bölgeler"},
-        "category": {"category", "categories", "kategori", "kategoriler"},
-        "product": {"product", "products", "ürün", "ürünler"},
-    }
     all_groups = {
-        dimension for dimension, names in group_terms.items()
-        if any(first in {"all", "each", "every", "her", "tüm", "bütün"} and names.intersection(second)
+        dimension for dimension, names in LABEL_GROUP_TERMS.items()
+        if any(first in {"all", "each", "every", "her", "tüm", "bütün"} and second.intersection(names)
                for first, second in zip(words, stems[1:]))
     }
-    if any(word in {"top", "bottom", "ilk", "son", "best", "worst", "highest", "lowest"}
+    if any(word in {"top", "bottom", "ilk", "son", "best", "worst",
+                    "one", "two", "three", "four", "five", "iki", "üç", "dört", "beş"}
            or (word.isdecimal() and len(word) < 3) for word in words):
         all_groups.clear()
     targets = [
@@ -280,6 +349,14 @@ def explicit_scope(question: str, state: SalesState, *, split_parts: bool = True
         vocabulary & {"compare", "versus", "karşılaştır", "kıyasla"} or
         vocabulary & {"lower", "higher", "düşük", "yüksek"} and vocabulary & {"than", "dan", "den", "tan", "ten"}
     )
+    order_terms = {
+        "asc": ({"ascending", "artan"}, {("küçükten", "büyüğe"), ("low", "high"), ("lowest", "highest")}),
+        "desc": ({"descending", "azalan"}, {("büyükten", "küçüğe"), ("high", "low"), ("highest", "lowest")}),
+    }
+    order_words = [word for word in words if word != "to"]
+    pairs = set(zip(order_words, order_words[1:]))
+    directions = {name for name, (terms, sequences) in order_terms.items() if vocabulary & terms or pairs & sequences}
+    sort_direction = "asc" if directions == {"asc"} else "desc" if directions == {"desc"} else None
     return ExplicitScope(
         labels, months, _mentioned_measures(words),
         bool({"except", "excluding", "not", "hariç", "dışında", "değil"}.intersection(words)),
@@ -287,6 +364,7 @@ def explicit_scope(question: str, state: SalesState, *, split_parts: bool = True
         any(pair in {("same", "month"), ("same", "period"), ("aynı", "ay"), ("aynı", "dönem")}
             for pair in zip(words, words[1:])),
         all_groups,
+        sort_direction,
         targets[0] if len(targets) == 1 and comparative else None,
         tuple(explicit_scope(part, state, split_parts=False) for part in parts)
         if split_parts and 1 < len(parts) <= MAX_STEPS else (),
@@ -299,6 +377,14 @@ def verify_scope(
     """Require analysis filters to agree with the explicitly named scope."""
     data = step.model_dump()
     filters = data["label_filters"]
+    if scope.all_groups and scope.sort_direction:
+        if set(step.dimensions) != scope.all_groups or not step.order_by:
+            return None, None, "metric_required"
+        if scope.all_groups.intersection(filters.keys() - scope.labels.keys()):
+            return None, None, "entity_required"
+        first_sort = step.order_by[0]
+        if first_sort.direction != scope.sort_direction or (len(scope.measures) == 1 and first_sort.key not in scope.measures):
+            return None, None, "metric_required"
     if step.dimensions and set(step.dimensions) <= scope.all_groups and step.order_by and not step.reference:
         data["limit"] = None
     for dimension, mentions in scope.labels.items():
@@ -350,7 +436,10 @@ def verify_scope(
         ):
             return None, None, "period_required"
         data["period"] = TimeScope(year=current.year, month=next(iter(scope.months)))
-    if (step.order_by and step.reference is None or scope.measures == {"average_order_value"}) and not scope.matches_measures(step):
+    if (
+        (step.order_by and step.reference is None or scope.months or scope.measures == {"average_order_value"})
+        and not scope.matches_measures(step)
+    ):
         return None, None, "metric_required"
     return CanonicalStep.model_validate(data), None, None
 

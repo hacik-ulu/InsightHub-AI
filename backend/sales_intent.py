@@ -14,7 +14,7 @@ from .analytics_plan import (
 from .sales_conversation import (
     MAX_STEPS, FollowUp, SalesState, ScopeField, apply_follow_up,
 )
-from .sales_semantics import DIMENSIONS, MEASURES, Dimension, MeasureName, measure_terms
+from .sales_semantics import DIMENSIONS, LABEL_GROUP_TERMS, MEASURES, Dimension, MeasureName, measure_terms
 
 INTENT_INSTRUCTION = """
 Translate the current Turkish or English sales question into version "2" intent.
@@ -67,6 +67,9 @@ def _catalog_key(value: object) -> object:
     normalized = " ".join(value.casefold().replace("\u0307", "").replace("_", " ").split())
     if normalized in DIMENSIONS:
         return normalized
+    for dimension, terms in LABEL_GROUP_TERMS.items():
+        if normalized in terms:
+            return dimension
     matches = [
         name for name in MEASURES
         if any(normalized == term.casefold().replace("\u0307", "") for term in measure_terms(name))
@@ -105,9 +108,9 @@ class QueryIntent(BaseModel):
 
     _normalize_sort_by = field_validator("sort_by", mode="before")(_catalog_key)
 
-    @field_validator("measures", mode="before")
+    @field_validator("measures", "dimensions", mode="before")
     @classmethod
-    def normalize_measures(cls, values: object) -> object:
+    def normalize_catalog_fields(cls, values: object) -> object:
         return [_catalog_key(value) for value in values] if isinstance(values, list) else values
 
     @model_validator(mode="after")

@@ -984,13 +984,22 @@ def test_conflicting_or_ambiguous_catalog_filter_never_runs_the_aggregate(seeded
     assert provider.call_count == 2
 
 
-def test_current_month_and_region_override_dropped_follow_up_fields(seeded_client, provider):
+@pytest.mark.parametrize(("source", "provider_edits"), [
+    ({}, {"filters": {}, "period": {"month": 2}}),
+    ({"source": 1}, {"filters": {"region": []}, "period": {"year": None, "month": 2}}),
+    ({"source": 1}, {"filters": {"region": ["Aegean"]}, "period": {"year": 2025, "month": 2}}),
+])
+def test_current_month_and_region_override_dropped_follow_up_fields(seeded_client, provider, source, provider_edits):
     session = str(uuid4())
     common = {"version": "2", "language": "tr", "action": "analyze"}
+    initial_queries = (
+        [{"measures": ["revenue"], "share": "each_group", "period": {"year": 2025, "month": 1}}]
+        if source else [{"measures": ["revenue"], "filters": {}}, {}, {"period": {"year": 2025, "month": 1}}]
+    )
     cases = [
-        ("Ocak 2025 Marmara cirosu?", {}, {"measures": ["revenue"], "period": {"year": 2025, "month": 1}},
+        ("2025 Ocak ayında Marmara bölgesinin cirosu ne kadar?", {"queries": initial_queries}, {},
          (1, ["Marmara"], "200.00")),
-        ("Peki şubatta?", {"source": 1}, {}, (2, ["Marmara"], "100.00")),
+        ("Peki şubatta?", source, provider_edits, (2, ["Marmara"], "100.00")),
         ("Aynı ay Ege bölgesinde durum nasıl?", {"action": "clarify", "reason": "period_required"},
          {"period": {"month": 1}}, (2, ["Aegean"], "20.00")),
         ("2025 toplam ciro ne kadar?", {"source": 1}, {"measures": ["revenue"], "period": {"year": 2025}},
@@ -998,7 +1007,7 @@ def test_current_month_and_region_override_dropped_follow_up_fields(seeded_clien
     ]
     token = None
     for question, context, query, (month, regions, revenue) in cases:
-        provider.return_value.text = json.dumps({**common, **context, "queries": [query]})
+        provider.return_value.text = json.dumps({**common, "queries": [query], **context})
         response = _turn(seeded_client, session, question, "tr", token)
         assert response.status_code == 200, response.text
         reply = response.json()
@@ -1038,8 +1047,8 @@ def test_explicit_all_region_ranking_removes_invented_limit(seeded_client, provi
     assert seeded_client.post("/upload", files={"file": ("extra.csv", data.encode(), "text/csv")}).status_code == 200
     provider.return_value.text = json.dumps({
         "version": "2", "language": "tr", "action": "analyze", "queries": [{
-            "measures": ["average_order_value"], "dimensions": ["region"],
-            "ranking": {"by": "average_order_value", "direction": "desc", "limit": 3},
+            "measures": ["average_order_value"], "dimensions": ["regions"],
+            "ranking": {"by": "average_revenue_per_order", "direction": "desc", "limit": 1000},
         }],
     })
     response = _turn(seeded_client, str(uuid4()), "Her bölgenin sipariş başına ortalama gelirini büyükten küçüğe sırala", "tr")

@@ -25,6 +25,11 @@ FIELDS = {
     "unit_price": "positive numeric; selling price per unit in TRY",
 }
 LABEL_DIMENSIONS = {"product": "product_name", "category": "category", "region": "region"}
+LABEL_GROUP_TERMS = {
+    "region": ("region", "regions", "bölge", "bölgeler"),
+    "category": ("category", "categories", "kategori", "kategoriler"),
+    "product": ("product", "products", "ürün", "ürünler"),
+}
 TIME_DIMENSIONS = ("day", "month", "quarter", "half_year", "year")
 ORDER_VALUE_FIELDS = ("quantity", "unit_price")
 DIMENSIONS: tuple[Dimension, ...] = (
@@ -84,7 +89,8 @@ MEASURE_ALIASES: dict[MeasureName, tuple[str, ...]] = {
     "revenue": ("sales revenue", "turnover", "sales total", "satış geliri", "satış cirosu"),
     "units_sold": ("sales units", "sales volume", "satış adedi", "adet"),
     "average_order_value": (
-        "average revenue per order", "revenue per order", "aov",
+        "average revenue per order", "mean revenue per order", "revenue per order",
+        "average order revenue", "avg order value", "aov",
         "sipariş başına ortalama gelir", "sipariş başına ortalama ciro", "sipariş başına gelir",
     ),
 }
