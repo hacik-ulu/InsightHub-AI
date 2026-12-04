@@ -13,15 +13,15 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_vali
 from sqlalchemy.engine import Connection
 
 from conversation import SalesConversation
-from localization import Language
+from localization import Language, canonical_label, known_labels, lookup_labels, month_names
 
 from .analytics_engine import find_entity_candidates
 from .analytics_plan import (
     MAX_ADDITIONAL_ANALYSES, AnalysisPlan, AnalysisResult, AnalysisStep, AnalyzeIntent, CanonicalPlan, CanonicalStep,
-    ClarificationReason, ClarifyIntent, Label, LabelDimension,
+    ClarificationReason, ClarifyIntent, Label, LabelDimension, TimeScope,
 )
 from .deployment import is_production
-from .sales_semantics import LABEL_DIMENSIONS, MEASURES
+from .sales_semantics import LABEL_DIMENSIONS, MEASURES, MeasureName, measure_terms
 
 MAX_STEPS = 1 + MAX_ADDITIONAL_ANALYSES
 MAX_CHOICES = 4
@@ -131,6 +131,200 @@ class PlannedTurn:
     continues: bool = False
     pending: PendingClarification | None = None
     notices: tuple[AnalysisStep, ...] = ()
+    source: int | None = None
+
+
+def _words(text: str) -> list[str]:
+    folded = text.casefold().replace("\u0307", "")
+    return "".join(char if char.isalnum() else " " for char in folded).split()
+
+
+def _stems(word: str) -> set[str]:
+    return {word, *(word.removesuffix(suffix) for suffix in (
+        "daki", "deki", "taki", "teki", "dan", "den", "tan", "ten", "da", "de", "ta", "te", "nın", "nin",
+    ))} - {""}
+
+
+def _near_label(word: str, alias: str) -> bool:
+    """Allow one edit or adjacent transposition on a long catalog token."""
+    if min(len(word), len(alias)) < 5 or word[0] != alias[0] or abs(len(word) - len(alias)) > 1:
+        return False
+    first = next((index for index, pair in enumerate(zip(word, alias)) if pair[0] != pair[1]), min(len(word), len(alias)))
+    left, right = word[first:], alias[first:]
+    if len(left) == len(right):
+        return left[1:] == right[1:] or (len(left) >= 2 and left[:2] == right[:2][::-1] and left[2:] == right[2:])
+    longer, shorter = (left, right) if len(left) > len(right) else (right, left)
+    return longer[1:] == shorter
+
+
+def _catalog_typo(dimension: LabelDimension, label: str) -> str:
+    canonical = canonical_label(dimension, label)
+    if canonical != label or len(_words(label)) != 1:
+        return canonical
+    candidates = {
+        known for known in known_labels(dimension) for alias in lookup_labels(dimension, known)
+        if len(_words(alias)) == 1 and _near_label(_words(label)[0], _words(alias)[0])
+    }
+    return next(iter(candidates)) if len(candidates) == 1 else label
+
+
+def _mentioned_measures(words: list[str]) -> set[MeasureName]:
+    # A longer catalog term owns its span, e.g. revenue per order is one measure.
+    terms = sorted(
+        ((tuple(_words(term)), name) for name in MEASURES for term in measure_terms(name)),
+        key=lambda item: len(item[0]), reverse=True,
+    )
+    remaining = [_stems(word) for word in words]
+    result = set()
+    for term, name in terms:
+        for index in range(len(words) - len(term) + 1):
+            if all(part in choices for part, choices in zip(term, remaining[index:index + len(term)], strict=True)):
+                result.add(name)
+                remaining[index:index + len(term)] = [set() for _ in term]
+    return result
+
+
+def independent_question(question: str) -> bool:
+    """An explicit measure in a self-contained request cannot inherit a prior scope."""
+    words = _words(question)
+    continuation = {"and", "same", "instead", "also", "about", "it", "them", "peki", "aynı", "de", "da", "yerine", "göre"}
+    return not continuation.intersection(words) and bool(_mentioned_measures(words))
+
+
+@dataclass(frozen=True)
+class ExplicitScope:
+    labels: dict[LabelDimension, list[tuple[str, ...]]]
+    months: set[int]
+    measures: set[MeasureName]
+    has_exclusion: bool
+    is_share: bool
+    same_period: bool
+    parts: tuple["ExplicitScope", ...] = ()
+
+    def matches_measures(self, step: CanonicalStep) -> bool:
+        available = set(step.measures)
+        if self.is_share:
+            available.update(
+                name for name, share in (("revenue", "revenue_share"), ("units_sold", "units_share"))
+                if share in available
+            )
+        return self.measures <= available
+
+
+def explicit_scope(question: str, state: SalesState, *, split_parts: bool = True) -> ExplicitScope:
+    """Read catalog aliases and bounded, verified label references from the current wording."""
+    words = _words(question)
+    stems = [_stems(word) for word in words]
+    labels: dict[LabelDimension, list[tuple[str, ...]]] = {}
+    for dimension in LABEL_DIMENSIONS:
+        references = [row[dimension] for group in state.references for row in group if dimension in row]
+        catalog = set(known_labels(dimension)) | set(references)
+        aliases = [
+            (_words(alias), canonical_label(dimension, label), label in known_labels(dimension))
+            for label in sorted(catalog) for alias in lookup_labels(dimension, label)
+        ]
+        offset = 0
+        while offset < len(words):
+            matches = [
+                (len(alias), label) for alias, label, _ in aliases
+                if alias and len(words) >= offset + len(alias)
+                and all(token in variants for token, variants in zip(
+                    alias, stems[offset:offset + len(alias)], strict=True,
+                ))
+            ]
+            if matches:
+                width = max(length for length, _ in matches)
+                candidates = {label for length, label in matches if length == width}
+            else:
+                width = 1
+                candidates = {
+                    label for alias, label, known in aliases if known and len(alias) == 1
+                    and any(_near_label(word, alias[0]) for word in stems[offset])
+                }
+            if candidates:
+                choices = tuple(sorted(candidates))
+                matches_for_dimension = labels.setdefault(dimension, [])
+                if choices not in matches_for_dimension:
+                    matches_for_dimension.append(choices)
+            offset += width
+    months = {
+        month for language in ("tr", "en") for month, name in enumerate(month_names(language), 1)
+        if any(
+            _words(name)[0] in variants and
+            (name != "May" or "May" in question or (index and words[index - 1] in {"in", "for", "from", "to"}))
+            for index, variants in enumerate(stems)
+        )
+    }
+    parts = tuple(part.strip() for part in question.translate(str.maketrans(",;?\n", "||||")).split("|") if part.strip())
+    return ExplicitScope(
+        labels, months, _mentioned_measures(words),
+        bool({"except", "excluding", "not", "hariç", "dışında", "değil"}.intersection(words)),
+        bool({"share", "shares", "pay", "payı", "payını", "payları"}.intersection(words)),
+        any(pair in {("same", "month"), ("same", "period"), ("aynı", "ay"), ("aynı", "dönem")}
+            for pair in zip(words, words[1:])),
+        tuple(explicit_scope(part, state, split_parts=False) for part in parts)
+        if split_parts and 1 < len(parts) <= MAX_STEPS else (),
+    )
+
+
+def verify_scope(
+    step: CanonicalStep, scope: ExplicitScope, *, restore: bool, prior: CanonicalStep | None = None,
+) -> tuple[CanonicalStep | None, PendingClarification | None, ClarificationReason | None]:
+    """Require analysis filters to agree with the explicitly named scope."""
+    data = step.model_dump()
+    filters = data["label_filters"]
+    for dimension, mentions in scope.labels.items():
+        requested = {label for choices in mentions for label in choices}
+        actual = {canonical_label(dimension, label) for label in step.label_filters.get(dimension, [])}
+        if scope.has_exclusion:
+            return None, None, "entity_required"
+        if any(len(choices) > 1 for choices in mentions):
+            if (
+                restore and len(scope.labels) == len(mentions) == 1 and not step.comparison and not step.reference
+                and (not scope.months or scope.months == {step.period.month})
+            ):
+                options = [
+                    ClarificationOption(label=label, step=CanonicalStep.model_validate({
+                        **data, "label_filters": {**filters, dimension: [label]},
+                    })) for label in sorted(requested)[:MAX_CHOICES]
+                ]
+                return None, PendingClarification(reason="entity_required", options=options), "entity_required"
+            return None, None, "entity_required"
+        if step.comparison and step.comparison.dimension == dimension:
+            if not actual and requested == {canonical_label(dimension, value) for value in step.comparison.values or []}:
+                continue
+            return None, None, "entity_required"
+        if dimension == "region" and step.reference and step.reference.region:
+            if requested == {canonical_label(dimension, step.reference.region)}:
+                continue
+            return None, None, "entity_required"
+        if actual == requested:
+            continue
+        normalized = {_catalog_typo(dimension, label) for label in actual}
+        if normalized == requested:
+            filters[dimension] = sorted(requested)
+            continue
+        inherited = {canonical_label(dimension, label) for label in prior.label_filters.get(dimension, [])} if prior else set()
+        if not restore or len(requested) != 1 or actual - requested - inherited:
+            return None, None, "entity_required"
+        filters[dimension] = sorted(requested)
+    periods = step.comparison.periods if step.comparison else None
+    if scope.same_period and not scope.months and (prior is None or step.period != prior.period):
+        if not restore or prior is None or periods:
+            return None, None, "period_required"
+        data["period"] = prior.period
+    if scope.months and not scope.months <= {period.month for period in periods or [step.period]}:
+        current = step.period
+        if (
+            not restore or len(scope.months) != 1 or periods
+            or current.start_date or current.quarter or current.half_year
+            or (current.month is not None and (prior is None or current.month != prior.period.month))
+        ):
+            return None, None, "period_required"
+        data["period"] = TimeScope(year=current.year, month=next(iter(scope.months)))
+    if (step.order_by and step.reference is None or scope.measures == {"average_order_value"}) and not scope.matches_measures(step):
+        return None, None, "metric_required"
+    return CanonicalStep.model_validate(data), None, None
 
 
 def ranking_choices(step: CanonicalStep, language: Language) -> list[ClarificationOption]:

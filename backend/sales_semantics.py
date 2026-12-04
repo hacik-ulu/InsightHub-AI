@@ -80,6 +80,20 @@ MEASURES: dict[MeasureName, Measure] = {
     ),
 }
 
+MEASURE_ALIASES: dict[MeasureName, tuple[str, ...]] = {
+    "revenue": ("sales revenue", "turnover", "sales total", "satış geliri", "satış cirosu"),
+    "units_sold": ("sales units", "sales volume", "satış adedi", "adet"),
+    "average_order_value": (
+        "average revenue per order", "revenue per order", "aov",
+        "sipariş başına ortalama gelir", "sipariş başına ortalama ciro",
+    ),
+}
+
+
+def measure_terms(name: MeasureName) -> tuple[str, ...]:
+    measure = MEASURES[name]
+    return (name.replace("_", " "), measure.english, measure.turkish, *MEASURE_ALIASES.get(name, ()))
+
 
 def average_order_value(revenue: Decimal, orders: int | Decimal) -> Decimal | None:
     """Return the order-level business average before display rounding."""

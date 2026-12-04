@@ -438,6 +438,10 @@ def known_labels(field: str) -> tuple[str, ...]:
     return tuple(_SALES_LABELS.get(field, {}))
 
 
+def month_names(language: Language) -> tuple[str, ...]:
+    return tuple(_FULL_MONTHS[language])
+
+
 def distinct_labels(field: str, values: list[str], language: Language) -> list[str]:
     """Keep different source groups distinct even when their translations collide."""
     labels = [localize_label(field, value, language) for value in values]

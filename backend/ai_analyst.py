@@ -41,9 +41,10 @@ from .bi_provider import ProviderCall, ProviderFailure
 from .deployment import is_production
 from .missing_sales_metrics import missing_metric_language
 from .sales_conversation import (
-    MAX_STEPS, ExpiredSalesClarification, PendingClarification, PlannedTurn, SalesState,
+    MAX_STEPS, ExplicitScope, ExpiredSalesClarification, PendingClarification, PlannedTurn, SalesState,
     SalesStateConfigurationError, apply_follow_up, choose_option, directive_from_payload,
-    executed_state, issue_sales_state, match_choice, ranking_choices, read_sales_state, resolve_entities,
+    executed_state, explicit_scope, independent_question, issue_sales_state, match_choice, ranking_choices,
+    read_sales_state, resolve_entities, verify_scope,
 )
 from .sales_intent import INTENT_INSTRUCTION, SalesIntent, compile_intent, provider_schema as _provider_schema
 from .sales_semantics import planner_catalog
@@ -246,6 +247,8 @@ def _validate_turn(question: str, decoded: dict, state: SalesState) -> PlannedTu
             return choose_option(state.pending, directive.choice, language)
         intent = decoded.get("intent")
         clarification = isinstance(intent, dict) and intent.get("kind") == "clarify"
+        if directive.follow_up and independent_question(question):
+            directive.follow_up = None
         if isinstance(intent, dict) and intent.get("kind") != "analyze" and intent.get("steps") == []:
             del intent["steps"]
         if directive.follow_up and not clarification:
@@ -302,8 +305,9 @@ def _validate_turn(question: str, decoded: dict, state: SalesState) -> PlannedTu
                         PlanIssue("context", "plan_context_conflict", "options.step.period"),
                         "Preserve explicit dates in every clarification choice.",
                     )
-            return PlannedTurn(plan, continues=continues, pending=pending)
-        return PlannedTurn(plan, continues=continues)
+            return PlannedTurn(plan, continues=continues, pending=pending,
+                               source=directive.follow_up.source if directive.follow_up else None)
+        return PlannedTurn(plan, continues=continues, source=directive.follow_up.source if directive.follow_up else None)
     except InvalidSemanticPlan:
         raise
     except ValidationError as error:
@@ -327,9 +331,11 @@ def _validate_provider_plan(
     if isinstance(decoded, dict) and decoded.get("version") == "2":
         try:
             intent = SalesIntent.model_validate_json(payload)
+            if intent.source is not None and independent_question(question):
+                intent = intent.model_copy(update={"source": None})
             if len(intent.queries) + len(intent.unresolved) > MAX_STEPS:
                 raise _invalid_plan(PlanIssue("budget", "plan_budget_exceeded", "queries", repairable=False))
-            if intent.action == "analyze" and intent.unresolved:
+            if intent.action == "analyze" and (intent.unresolved or len(intent.queries) > 1):
                 return _compile_partial_turn(question, intent, state or SalesState())
             native = compile_intent(intent, state or SalesState())
         except InvalidSemanticPlan:
@@ -342,7 +348,7 @@ def _validate_provider_plan(
                 "Check the action, source and fields explicitly changed by the user.",
             ) from None
         result = _validate_turn(question, native, state or SalesState())
-        return replace(result, continues=result.continues or intent.source is not None)
+        return replace(result, continues=result.continues or intent.source is not None, source=intent.source)
     if isinstance(decoded, dict) and ("version" in decoded or "intent" in decoded):
         if state is not None:
             return _validate_turn(question, decoded, state)
@@ -391,7 +397,25 @@ def _compile_partial_turn(question: str, intent: SalesIntent, state: SalesState)
             })
             pending = _validate_turn("", compile_intent(draft, state), state).pending
     if intent.queries:
-        canonical = _validate_canonical_response("", json.dumps(compile_intent(executable, state)))
+        steps = []
+        source = intent.source
+        first_error = None
+        for index, query in enumerate(intent.queries):
+            single = executable.model_copy(update={"queries": [query], "source": intent.source if index == 0 else None})
+            try:
+                canonical = _validate_canonical_response("", json.dumps(compile_intent(single, state)))
+            except (InvalidSemanticPlan, ValueError) as error:
+                first_error = first_error or error
+                notices.append(AnalysisStep(operation="unsupported", language=intent.language, reason="other"))
+                if index == 0:
+                    source = None
+                continue
+            assert isinstance(canonical.intent, AnalyzeIntent)
+            steps.extend(canonical.intent.steps)
+        if not steps:
+            assert first_error is not None
+            raise first_error
+        canonical = CanonicalPlan(version="1", language=intent.language, intent=AnalyzeIntent(steps=steps))
         assert isinstance(canonical.intent, AnalyzeIntent)
         scopes = [*canonical.intent.steps]
         if pending:
@@ -401,7 +425,7 @@ def _compile_partial_turn(question: str, intent: SalesIntent, state: SalesState)
                 PlanIssue("context", "plan_context_conflict", "intent.steps.period"),
                 "Preserve the explicit dates of the requested analyses.",
             )
-        return PlannedTurn(canonical, intent.source is not None, pending, tuple(notices))
+        return PlannedTurn(canonical, source is not None, pending, tuple(notices), source=source)
     first, *rest = notices
     if pending and any(not _canonical_dates_match(question, [option.step]) for option in pending.options):
         raise InvalidSemanticPlan(
@@ -549,6 +573,7 @@ class SalesExecution:
 
 def query_sales(
     plan: AnalysisPlan | CanonicalPlan, *, resolve_labels: bool = False,
+    requested_scope: ExplicitScope | None = None, prior: CanonicalStep | None = None, restore_scope: bool = True,
 ) -> SalesExecution:
     """Resolve intent before querying and evaluate executable steps in one snapshot."""
     if isinstance(plan, AnalysisPlan):
@@ -581,13 +606,54 @@ def query_sales(
     executable = []
     notices = []
     pending = None
+    checked = []
+    output_steps = []
+    for index, scope in enumerate(canonical.intent.steps):
+        verified = scope
+        if requested_scope is not None:
+            scope_for_step = requested_scope
+            if len(requested_scope.parts) == len(canonical.intent.steps) > 1 and all(
+                part.measures or not (part.labels or part.months) for part in requested_scope.parts
+            ):
+                scope_for_step = requested_scope.parts[index]
+                if not scope_for_step.matches_measures(scope):
+                    notices.extend(_entity_clarification(plan.language, reason="metric_required").results)
+                    continue
+            elif requested_scope.parts and all(part.measures for part in requested_scope.parts):
+                matches = [part for part in requested_scope.parts if part.matches_measures(scope)]
+                if len(matches) == 1:
+                    scope_for_step = matches[0]
+            verified, ambiguity, reason = verify_scope(
+                scope, scope_for_step, restore=restore_scope and len(canonical.intent.steps) == 1,
+                prior=prior if index == 0 else None,
+            )
+            if verified is None:
+                notices.extend(_entity_clarification(plan.language, reason=reason or "entity_required").results)
+                pending = pending or ambiguity
+                continue
+        checked.append(verified)
+        if isinstance(plan, AnalysisPlan):
+            legacy_step = steps[index]
+            if verified != scope:
+                changed_filters = {
+                    field: verified.label_filters.get(dimension)
+                    for dimension, field in (("category", "categories"), ("product", "products"), ("region", "regions"))
+                    if verified.label_filters.get(dimension) != scope.label_filters.get(dimension)
+                }
+                legacy_step = AnalysisStep.model_validate({
+                    **legacy_step.model_dump(), **verified.period.model_dump(), **changed_filters,
+                })
+            output_steps.append(legacy_step)
+    if not checked:
+        return SalesExecution(notices, pending=pending)
+    steps = output_steps
     try:
         phase_timeout("db", 1)
         with measure_phase("db"), database.get_engine().begin() as connection:
             phase_timeout("db", 1)
             if connection.dialect.name == "postgresql":
                 connection.exec_driver_sql("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
-            for scope in canonical.intent.steps:
+            for scope in checked:
                 if resolve_labels and isinstance(plan, CanonicalPlan):
                     try:
                         resolved, ambiguity = resolve_entities(connection, [scope])
@@ -632,8 +698,9 @@ def query_sales(
 
 def _entity_clarification(
     language: Language, pending: PendingClarification | None = None,
+    *, reason: ClarificationReason = "entity_required",
 ) -> SalesExecution:
-    plan = AnalysisStep(operation="clarify", language=language, reason="entity_required")
+    plan = AnalysisStep(operation="clarify", language=language, reason=reason)
     return SalesExecution(
         [AnalysisResult(plan=plan, status="no_data", rows=[], outcome="ambiguous")],
         pending=pending,
@@ -688,7 +755,30 @@ def ask_sales_question(request: AnalystQuestion) -> AnalystReply:
         turn = classified if isinstance(classified, PlannedTurn) else PlannedTurn(classified)
         plan = turn.plan
         language = request.language or plan.language
-        execution = query_sales(plan, resolve_labels=session is not None)
+        scope = explicit_scope(request.question, state)
+        prior = state.prior[turn.source - 1] if turn.source else None
+        if turn.pending and scope.labels and not scope.parts:
+            label_scope = replace(scope, months=set(), measures=set(), same_period=False)
+            options = []
+            for option in turn.pending.options:
+                verified, _, _ = verify_scope(option.step, label_scope, restore=not turn.notices, prior=prior)
+                if verified is None:
+                    break
+                options.append(option.model_copy(update={"step": verified}))
+            if len(options) == len(turn.pending.options):
+                try:
+                    pending_scope = PendingClarification.model_validate({
+                        **turn.pending.model_dump(), "options": options,
+                    })
+                except ValidationError:
+                    pending_scope = None
+                turn = replace(turn, pending=pending_scope)
+            else:
+                turn = replace(turn, pending=None)
+        execution = query_sales(
+            plan, resolve_labels=session is not None, requested_scope=scope,
+            prior=prior, restore_scope=not turn.notices,
+        )
     except AnalystError as error:
         headers = {
             "X-Analysis-Outcome": error.outcome, "X-Analysis-Code": error.code,

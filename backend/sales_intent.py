@@ -3,7 +3,7 @@
 from json import dumps
 from typing import Annotated, Literal, Self, get_args
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from localization import Language
 
@@ -14,7 +14,7 @@ from .analytics_plan import (
 from .sales_conversation import (
     MAX_STEPS, FollowUp, SalesState, ScopeField, apply_follow_up,
 )
-from .sales_semantics import Dimension, MeasureName
+from .sales_semantics import DIMENSIONS, MEASURES, Dimension, MeasureName, measure_terms
 
 INTENT_INSTRUCTION = """
 Translate the current Turkish or English sales question into version "2" intent.
@@ -60,6 +60,20 @@ queries: [{"period":{"month":4}}].
 """
 
 
+def _catalog_key(value: object) -> object:
+    """Normalize a known catalog name without choosing a different measure."""
+    if not isinstance(value, str):
+        return value
+    normalized = " ".join(value.casefold().replace("\u0307", "").replace("_", " ").split())
+    if normalized in DIMENSIONS:
+        return normalized
+    matches = [
+        name for name in MEASURES
+        if any(normalized == term.casefold().replace("\u0307", "") for term in measure_terms(name))
+    ]
+    return matches[0] if len(matches) == 1 else value
+
+
 class RankingIntent(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -67,6 +81,8 @@ class RankingIntent(BaseModel):
     direction: Literal["asc", "desc"] | None = None
     by: SortKey | None = None
     then_by: Annotated[list[PlanSort], Field(max_length=6)] | None = None
+
+    _normalize_by = field_validator("by", mode="before")(_catalog_key)
 
 
 class QueryIntent(BaseModel):
@@ -86,6 +102,13 @@ class QueryIntent(BaseModel):
     comparison: PlanComparison | None = None
     anomaly_measure: MeasureName | None = None
     then_by: Annotated[list[PlanSort], Field(max_length=6)] = Field(default_factory=list)
+
+    _normalize_sort_by = field_validator("sort_by", mode="before")(_catalog_key)
+
+    @field_validator("measures", mode="before")
+    @classmethod
+    def normalize_measures(cls, values: object) -> object:
+        return [_catalog_key(value) for value in values] if isinstance(values, list) else values
 
     @model_validator(mode="after")
     def validate_ranking_notation(self) -> Self:
@@ -232,6 +255,8 @@ def _compile_query(query: QueryIntent, state: SalesState, source: int | None) ->
             {"intent": {"kind": "analyze", "steps": [step]}},
             FollowUp(source=source, inherit=fields), state,
         )
+    elif "measures" not in step and sort_by in MEASURES:
+        step["measures"] = [sort_by]
     old_sort = step.get("order_by") or []
     measures = step.get("measures") or []
     dimensions = step.get("dimensions") or []

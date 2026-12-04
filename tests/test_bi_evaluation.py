@@ -20,6 +20,7 @@ from streamlit.testing.v1 import AppTest
 
 from backend import ai_analyst, database
 from backend import analysis_runtime
+from backend import sales_conversation
 from backend.analytics_engine import build_query
 from backend.analytics_plan import AnalysisPlan
 from frontend.ai_analyst import _display_answer
@@ -942,6 +943,91 @@ def test_intent_compiler_keeps_scope_only_for_explicit_follow_up(seeded_client, 
     provider.return_value.text = json.dumps({**common, "queries": [{"measures": ["units_sold"]}]})
     new = _turn(seeded_client, session, "Toplam kaç adet satıldı?", "tr", third.json()["conversation_token"])
     assert new.json()["analysis"]["rows"] == [{"units_sold": "54"}]
+
+
+@pytest.mark.parametrize("label", ["Marmara", "Marmra"])
+def test_dropped_catalog_filter_is_verified_before_aggregation(seeded_client, provider, label):
+    provider.return_value.text = json.dumps({
+        "version": "2", "language": "en", "action": "analyze", "queries": [{"measures": ["revenue"]}],
+    })
+    response = _turn(seeded_client, str(uuid4()), f"Revenue in {label}?", "en")
+    assert response.status_code == 200, response.text
+    result = response.json()["analysis"]
+    assert result["plan"]["regions"] == ["Marmara"]
+    assert result["rows"] == [{"revenue": "2200.00"}]
+    provider.assert_called_once()
+
+
+def test_conflicting_or_ambiguous_catalog_filter_never_runs_the_aggregate(seeded_client, provider, monkeypatch):
+    catalog = sales_conversation.known_labels
+    monkeypatch.setitem(vars(sales_conversation), "known_labels", lambda dimension: (
+        (*catalog(dimension), "Marmira") if dimension == "region" else catalog(dimension)
+    ))
+    build_query = Mock(wraps=ai_analyst._sales_query)
+    monkeypatch.setitem(vars(ai_analyst), "_sales_query", build_query)
+    common = {"version": "2", "language": "en", "action": "analyze"}
+    provider.return_value.text = json.dumps({**common, "queries": [{
+        "measures": ["revenue"], "filters": {"region": ["Aegean"]},
+    }]})
+    session = str(uuid4())
+    conflict = _turn(seeded_client, session, "Revenue in Marmara?", "en").json()
+    assert conflict["analysis"]["outcome"] == "ambiguous"
+    assert conflict["analysis"]["rows"] == []
+    provider.return_value.text = json.dumps({**common, "queries": [{"measures": ["revenue"]}]})
+    ambiguous = _turn(seeded_client, session, "Revenue in Marmra?", "en").json()
+    assert ambiguous["analysis"]["rows"] == []
+    assert ambiguous["clarification"]["options"] == ["Marmara", "Marmira"]
+    build_query.assert_not_called()
+    selected = _turn(seeded_client, session, "1", "en", ambiguous["conversation_token"]).json()["analysis"]
+    assert selected["plan"]["regions"] == ["Marmara"]
+    assert selected["rows"] == [{"revenue": "2200.00"}]
+    assert provider.call_count == 2
+
+
+def test_current_month_and_region_override_dropped_follow_up_fields(seeded_client, provider):
+    session = str(uuid4())
+    common = {"version": "2", "language": "tr", "action": "analyze"}
+    cases = [
+        ("Ocak 2025 Marmara cirosu?", {}, {"measures": ["revenue"], "period": {"year": 2025, "month": 1}},
+         (1, ["Marmara"], "200.00")),
+        ("Peki şubatta?", {"source": 1}, {}, (2, ["Marmara"], "100.00")),
+        ("Aynı ay Ege?", {"source": 1}, {"period": {"month": 1}}, (2, ["Aegean"], "20.00")),
+        ("2025 toplam ciro ne kadar?", {"source": 1}, {"measures": ["revenue"], "period": {"year": 2025}},
+         (None, None, "2350.00")),
+    ]
+    token = None
+    for question, context, query, (month, regions, revenue) in cases:
+        provider.return_value.text = json.dumps({**common, **context, "queries": [query]})
+        response = _turn(seeded_client, session, question, "tr", token)
+        assert response.status_code == 200, response.text
+        reply = response.json()
+        result = reply["analysis"]
+        assert (result["plan"]["year"], result["plan"].get("month"), result["plan"]["regions"]) == (2025, month, regions)
+        assert result["rows"] == [{"revenue": revenue}]
+        token = reply["conversation_token"]
+
+
+def test_average_revenue_per_order_region_ranking_and_invalid_partial_step(seeded_client, provider, monkeypatch):
+    common = {"version": "2", "language": "en", "action": "analyze"}
+    ranking = {"dimensions": ["region"], "ranking": {"by": "average_revenue_per_order", "limit": 2}}
+    provider.return_value.text = json.dumps({**common, "queries": [ranking]})
+    session = str(uuid4())
+    top = _turn(seeded_client, session, "Rank regions by average revenue per order.", "en").json()["analysis"]
+    assert top["plan"]["semantic"]["order_by"] == {"measure": "average_order_value", "direction": "desc"}
+    assert top["rows"] == [
+        {"region": "Marmara", "average_order_value": "244.44"},
+        {"region": "Aegean", "average_order_value": "40.00"},
+    ]
+    build_query = Mock(wraps=ai_analyst._sales_query)
+    monkeypatch.setitem(vars(ai_analyst), "_sales_query", build_query)
+    provider.return_value.text = json.dumps({**common, "queries": [
+        {**ranking, "measures": ["revenue"]}, {"measures": ["order_count"], "filters": {"region": ["Aegean"]}},
+    ]})
+    reply = _turn(seeded_client, session, "Rank regions by average revenue per order; order count in Aegean?", "en").json()
+    assert reply["analysis"]["rows"] == [{"order_count": "4"}]
+    assert reply["analysis"]["plan"]["regions"] == ["Aegean"]
+    assert reply["additional_analyses"][0]["rows"] == []
+    build_query.assert_called_once()
 
 
 def test_intent_ranking_clarification_compiles_choices_without_model_plans(seeded_client, provider):
