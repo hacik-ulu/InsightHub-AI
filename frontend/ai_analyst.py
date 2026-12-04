@@ -9,6 +9,7 @@ import streamlit as st
 from conversation import SalesConversation
 from frontend.api_client import AnalystReply, AnalystRequestError, AnalystResult, ask_sales_question
 from frontend.chat import render_chat
+from frontend.sales_session import SALES_SESSION_KEY, active_dataset, reset_sales_dataset
 from frontend.ui import current_language, localized_table, page_heading
 from localization import (
     ANALYSIS_SEPARATOR, COLUMN_LABELS, MEASURE_UNITS, Language, clarification_message,
@@ -21,7 +22,6 @@ EXAMPLES = (
     "Which are the top 3 categories by revenue?",
     "What percentage of total revenue comes from Marmara?",
 )
-SALES_SESSION_KEY = "analyst_sales_session"
 
 
 def _display_answer(reply: AnalystReply, language: Language, original_language: Language) -> str:
@@ -117,9 +117,11 @@ def _ask_in_session(question: str, language: Language, *, context: list[str]) ->
         session = SalesConversation(session_id=uuid4())
         st.session_state[SALES_SESSION_KEY] = session
     try:
-        reply = ask_sales_question(question, language, conversation=session)
+        reply = ask_sales_question(question, language, conversation=session, dataset_token=active_dataset())
     except AnalystRequestError as error:
-        if error.code == "sales_state_expired":
+        if error.code == "dataset_expired":
+            reset_sales_dataset()
+        elif error.code in {"sales_state_expired", "sales_state_invalid"}:
             st.session_state.pop(SALES_SESSION_KEY, None)
         raise
     token = reply.get("conversation_token")
@@ -137,6 +139,7 @@ def _reset_session() -> None:
 def render_ai_analyst() -> None:
     """Render the sales conversation and its localized evidence."""
     language = current_language()
+    active_dataset()
     page_heading(
         "analyst", translate("AI Data Analyst", language),
         translate("Ask about saved sales in Turkish or English.", language),

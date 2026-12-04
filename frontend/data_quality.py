@@ -2,11 +2,10 @@
 
 import streamlit as st
 
-from frontend.api_client import UploadError, UploadReport, upload_sales_csv
+from frontend.api_client import DatasetExpired, UploadError, UploadReport, upload_sales_csv
+from frontend.sales_session import DATASET_KEY, REPORT_KEY, active_dataset, reset_sales_dataset
 from frontend.ui import current_language, localized_table, metric_card, page_heading
-from localization import COLUMN_LABELS, Language, format_number, format_percent, translate
-
-REPORT_KEY = "data_quality_report"
+from localization import COLUMN_LABELS, DATASET_NOTICE, Language, format_number, format_percent, translate
 
 
 def calculate_quality_score(valid_records: int, total_records: int) -> float:
@@ -90,6 +89,8 @@ def render_data_quality() -> None:
     )
     with st.container(key="quality-upload", border=True):
         st.markdown(f"#### {translate('Upload sales data', language)}")
+        st.info(translate(DATASET_NOTICE, language))
+        dataset = active_dataset()
         file = st.file_uploader(
             translate("Sales CSV", language),
             type="csv",
@@ -107,12 +108,20 @@ def render_data_quality() -> None:
             _clear_report()
             with st.spinner(translate("Analyzing sales data...", language)):
                 try:
-                    st.session_state[REPORT_KEY] = upload_sales_csv(
-                        file.name, file.getvalue(), language,
-                    )
+                    report = upload_sales_csv(file.name, file.getvalue(), language, dataset_token=dataset)
+                    token = report.pop("dataset_token", None)
+                    expires = report.pop("dataset_expires_at", None)
+                    if token and type(expires) is int:
+                        reset_sales_dataset()
+                        st.session_state[DATASET_KEY] = (token, expires)
+                    st.session_state[REPORT_KEY] = report
+                except DatasetExpired as error:
+                    reset_sales_dataset()
+                    st.error(str(error))
                 except UploadError as error:
                     st.error(str(error))
 
+    st.caption(translate("Personal Dataset" if active_dataset() else "Default Sample Dataset", language))
     report = st.session_state.get(REPORT_KEY)
     if report is not None:
         _render_report(report, language)

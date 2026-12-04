@@ -3,7 +3,7 @@
 InsightHub AI is a business intelligence workspace for retail and e-commerce sales. The Streamlit dashboard uses a FastAPI backend to validate sales CSVs, preview cleaned records, and visualize sales performance. Synthetic datasets are included for local testing.
 
 - **Data Quality** shows record counts, a quality score, row-level validation errors, and up to five cleaned records.
-- **Sales Analytics** shows the current session's upload report when available. A fresh session loads saved sales aggregates from PostgreSQL, so it can show totals and charts without another upload. Monetary values use TRY.
+- **Sales Analytics** starts with the repository's sample sales dataset. A valid upload activates a private dataset for the current session. Monetary values use TRY.
 - **AI Data Analyst** answers Turkish and English questions about sales saved in PostgreSQL.
 - **Knowledge Assistant** answers policy questions with excerpts from three synthetic Northstar Retail documents in English and Turkish.
 
@@ -30,7 +30,7 @@ py -3.12 -m venv .venv
 
 Copy `.env.example` to `.env` if needed and set `DATABASE_URL` in `.env` to your
 Neon connection URL, or set it in the backend process environment. Keep the URL
-private. Verify the connection and create the `sales` table before starting FastAPI:
+private. Create the demo and private sales tables before starting FastAPI:
 
 ```powershell
 .\.venv\Scripts\python.exe -m backend.sales_storage
@@ -58,9 +58,8 @@ Start Streamlit in a second terminal from the same project root:
 
 Open [the Streamlit workspace](http://localhost:8501). In **Data Quality**, choose `sample_data/retail_sales_invalid.csv` and click **Analyze Data**. The example contains 27 total, 5 valid, and 22 invalid records. Open **Sales Analytics** to explore the valid sales from the same upload. The clean example, `sample_data/retail_sales.csv`, contains 500 valid records.
 
-Open **Sales Analytics** in a fresh Streamlit session to see all persisted
-sales. If the backend is starting or unavailable, wait briefly and retry.
-The page requests an upload when sales storage is empty.
+Open **Sales Analytics** in a fresh Streamlit session to see the demo dataset.
+If the backend is starting or unavailable, wait briefly and retry.
 
 Streamlit uses `http://127.0.0.1:8000` by default. Set `$env:API_BASE_URL` in the Streamlit terminal before starting it if FastAPI is listening at a different address.
 
@@ -79,8 +78,12 @@ The endpoint accepts a UTF-8, comma-separated CSV of up to 5 MiB in the
 The JSON response includes `total_records`, `valid_records`, `invalid_records`,
 `errors` with CSV row numbers, `preview` with up to five cleaned records, and
 `analytics` with TRY totals and revenue breakdowns for the full cleaned dataset.
-An upload saves new valid records in one PostgreSQL transaction. An `order_id`
-that already exists keeps its original record. Reports describe the current CSV upload.
+A successful upload with valid rows replaces the caller's personal dataset in
+one transaction. A rejected CSV or a report with zero valid rows leaves the
+active dataset unchanged. The response includes `dataset_token` and
+`dataset_expires_at` (Unix seconds) only when a private dataset was saved.
+Keep the token server-side in the current Streamlit session. For an authorized
+replacement upload, send the current token as `X-Sales-Dataset`.
 
 | HTTP status | Meaning |
 | --- | --- |
@@ -93,11 +96,13 @@ that already exists keeps its original record. Reports describe the current CSV 
 
 ## Saved sales analytics API
 
-`GET /sales/analytics` uses the same server-side `X-App-Key` as uploads. It
-returns the existing analytics fields for all persisted orders using a
-read-only PostgreSQL snapshot. An empty dataset returns HTTP `200` with JSON
-`null`. Storage unavailability returns `503`. No extra setup variables are
-required for saved analytics.
+`GET /sales/analytics` and `POST /ai/ask` both require the server-side
+`X-App-Key`. With `X-Sales-Dataset` they read only that authorized personal
+dataset. Without it they read only the sample dataset. Invalid, replaced, and
+expired dataset credentials return `410`. The API stores a hash of each
+credential and binds signed sales conversation context to its dataset.
+Sales queries use read-only PostgreSQL snapshots. No new environment variables
+are required.
 
 ## AI Data Analyst
 
@@ -114,7 +119,9 @@ and analyst answers. You can ask questions in either language.
 In Streamlit, upload a synthetic CSV through **Data Quality** and click
 **Analyze Data** to save the valid sales. Open **AI Data Analyst** and ask
 `2025 yılında toplam satış geliri neydi?` or `Compare revenue by region.`
-The analyst uses all matching saved orders, including previous uploads.
+The analyst uses the active dataset. Replacing or expiring a private dataset
+clears its conversation context. CSV contents and saved private labels are
+omitted from Gemini requests; questions typed by users are sent to Gemini.
 Revenue, units sold, distinct order count, and average order value can be
 aggregated overall or by category, product, region, month, or year. Grouped
 results can be sorted in either direction or ranked with a limit from 1 to 20.
@@ -258,14 +265,22 @@ the actual service URLs once the services are created.
    in the dashboard. Use the same signing key on all API replicas. Render
    provides `PORT` automatically. The backend reads secrets from environment
    variables in production and keeps local `.env` support for development.
-3. Confirm that the target database already has the `sales` table. For a new
-   database, run `python -m backend.sales_storage` once in a trusted environment
-   configured for that database. This creates a missing table without deleting
-   records. Use synthetic data for the public demo.
-4. After deployment, verify `/health` at a URL such as
+3. After approval, run `python -m backend.sales_storage` once in a trusted
+   environment configured for the target database. This additive migration
+   creates `demo_sales`, `private_sales_datasets`, and `private_sales`.
+   The demo is seeded only from `sample_data/retail_sales.csv`. The old
+   shared `sales` table remains untouched and is excluded from public reads
+   and uploads. Restrict legacy table access and decide its retention
+   separately. Keep the old public backend inaccessible during cutover and
+   avoid rolling back public traffic to the shared-table version.
+4. Private datasets expire after 30 minutes. The backend purges expired
+   datasets every minute while running. If the service sleeps, use a trusted
+   scheduled `python -m backend.sales_storage --cleanup` job if deletion
+   must continue during idle periods. Expired credentials cannot read data.
+5. After deployment, verify `/health` at a URL such as
    `https://insighthub-api-example.onrender.com/health`. This checks API
    availability. To verify PostgreSQL access, open **Sales Analytics** in a
-   fresh Streamlit session after saving demo data. To verify PostgreSQL and Gemini together, ask a supported
+   fresh Streamlit session without uploading data. To verify PostgreSQL and Gemini together, ask a supported
    question about saved demo data. AI queries are parameterized and run in a
    read-only PostgreSQL transaction with a five-second statement timeout.
 

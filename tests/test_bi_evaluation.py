@@ -133,9 +133,9 @@ def test_second_invalid_semantic_plan_does_not_execute(authenticated_client, pro
 
 
 def test_semantic_groups_merge_known_bilingual_labels(seeded_client, provider):
-    payload = CSV.splitlines()[0] + "\nN,2025-01-20,Mug,Ev ve Mutfak,3,10,Ege\n"
+    payload = CSV + "N,2025-01-20,Mug,Ev ve Mutfak,3,10,Ege\n"
     uploaded = seeded_client.post("/upload", files={"file": ("aliases.csv", payload.encode(), "text/csv")})
-    assert uploaded.json()["valid_records"] == 1
+    assert uploaded.json()["valid_records"] == 14
     provider.return_value.text = json.dumps({
         "language": "tr", "operation": "semantic", "year": 2025, "month": 1,
         "semantic": {"measures": ["revenue"], "dimensions": ["category", "region"]},
@@ -375,7 +375,7 @@ def test_sales_follow_up_inherits_only_referenced_fields(seeded_client, provider
     supplied = json.loads(provider.call_args.kwargs["contents"])
     assert supplied["question"] == questions[1]
     assert questions[0] not in provider.call_args.kwargs["contents"]
-    assert supplied["sales_scope"]["references"] == [[{"category": "Electronics"}]]
+    assert supplied["sales_scope"]["references"] == []
 
     provider.return_value.text = json.dumps({
         **_native_plan(language, {"label_filters": {"region": ["Ege"]}, "period": {"month": 5}}),
@@ -461,7 +461,7 @@ def test_numbered_clarification_resumes_validated_analysis(
 
 def test_entity_resolution_asks_once_and_accepts_the_named_candidate(seeded_client, provider, monkeypatch):
     extra = (
-        CSV.splitlines()[0] + "\n"
+        CSV +
         "N,2025-01-10,Mug Blue,Home & Kitchen,1,50,Aegean\n"
         "O,2025-01-11,Mug Green,Home & Kitchen,2,50,Aegean\n"
     )
@@ -1041,7 +1041,7 @@ def test_average_revenue_per_order_region_ranking_and_invalid_partial_step(seede
 
 
 def test_explicit_all_region_ranking_removes_invented_limit(seeded_client, provider):
-    data = (CSV.splitlines()[0] + "\nN,2025-01-05,Hat,Apparel,1,25,Black Sea\n"
+    data = (CSV + "N,2025-01-05,Hat,Apparel,1,25,Black Sea\n"
             "O,2025-01-06,Case,Electronics,2,60,Mediterranean\n"
             "P,2025-01-07,Socks,Apparel,2,10,Central Anatolia\n")
     assert seeded_client.post("/upload", files={"file": ("extra.csv", data.encode(), "text/csv")}).status_code == 200

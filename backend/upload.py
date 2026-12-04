@@ -8,12 +8,12 @@ from fastapi import APIRouter, Depends, HTTPException, UploadFile
 from sqlalchemy.exc import SQLAlchemyError
 
 from . import database
-from .authentication import require_app_access
+from .authentication import require_app_access, require_sales_dataset
 from .data_cleaning import MissingColumnsError, clean_sales
 from .data_validation import read_sales_csv
 from .database import DatabaseConfigurationError
 from .sales_analytics import SalesAnalytics, calculate_sales_analytics, read_sales_analytics
-from .sales_storage import save_sales
+from .sales_storage import DatasetUnavailable, replace_dataset, sales_source
 
 MAX_FILE_SIZE = 5 * 1024 * 1024
 CSV_CONTENT_TYPES = {
@@ -28,13 +28,15 @@ router = APIRouter()
 
 
 @router.get("/sales/analytics", dependencies=[Depends(require_app_access)])
-def stored_sales_analytics() -> SalesAnalytics | None:
+def stored_sales_analytics(dataset: str | None = Depends(require_sales_dataset)) -> SalesAnalytics | None:
     """Return persisted aggregates, or null when sales storage is empty."""
     try:
         with database.get_engine().begin() as connection:
             if connection.dialect.name == "postgresql":
                 connection.exec_driver_sql("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
-            return read_sales_analytics(connection)
+            return read_sales_analytics(connection, sales_source(connection, dataset))
+    except DatasetUnavailable:
+        raise HTTPException(410, "The personal dataset has expired or is unavailable.") from None
     except (DatabaseConfigurationError, SQLAlchemyError):
         raise HTTPException(503, "Sales data is temporarily unavailable.") from None
 
@@ -51,7 +53,7 @@ def stored_sales_analytics() -> SalesAnalytics | None:
         503: {"description": "Application key or sales storage unavailable"},
     },
 )
-def upload_sales(file: UploadFile) -> dict[str, object]:
+def upload_sales(file: UploadFile, dataset: str | None = Depends(require_sales_dataset)) -> dict[str, object]:
     """Validate an uploaded CSV and report analytics and a five-record preview."""
     media_type = (file.content_type or "").split(";", 1)[0].strip().lower()
     if not (file.filename or "").lower().endswith(".csv") or (
@@ -75,7 +77,9 @@ def upload_sales(file: UploadFile) -> dict[str, object]:
     preview = cleaned.head(5).copy()
     preview["order_date"] = preview["order_date"].dt.strftime("%Y-%m-%d")
     try:
-        save_sales(cleaned)
+        credentials = replace_dataset(cleaned, dataset) if not cleaned.empty else None
+    except DatasetUnavailable:
+        raise HTTPException(410, "The personal dataset has expired or is unavailable.") from None
     except (DatabaseConfigurationError, SQLAlchemyError):
         raise HTTPException(
             503, "Sales records could not be saved. Try again later."
@@ -88,6 +92,7 @@ def upload_sales(file: UploadFile) -> dict[str, object]:
         "errors": report["errors"],
         "preview": preview.to_dict(orient="records"),
         "analytics": analytics,
+        **({"dataset_token": credentials[0], "dataset_expires_at": credentials[1]} if credentials else {}),
     }
 
 

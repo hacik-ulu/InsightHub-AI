@@ -487,18 +487,19 @@ def _signing_key() -> bytes:
     return key.encode("ascii")
 
 
-def _signature(key: bytes, session: SalesConversation, encoded: bytes) -> str:
-    return hmac.digest(key, b"sales-chat/v1." + session.session_id.bytes + encoded, "sha256").hex()
+def _signature(key: bytes, session: SalesConversation, encoded: bytes, dataset: str | None) -> str:
+    return hmac.digest(key, b"sales-chat/v2." + session.session_id.bytes + (dataset or "demo").encode("ascii")
+                       + b"." + encoded, "sha256").hex()
 
 
-def read_sales_state(session: SalesConversation) -> SalesState:
+def read_sales_state(session: SalesConversation, dataset: str | None = None) -> SalesState:
     """Accept only backend-authored state bound to the requesting browser session."""
     key = _signing_key()
     if session.token is None:
         return SalesState()
     encoded, _, signature = session.token.partition(".")
     data = encoded.encode("ascii")
-    if not hmac.compare_digest(_signature(key, session, data).encode("ascii"), signature.encode("ascii")):
+    if not hmac.compare_digest(_signature(key, session, data, dataset).encode("ascii"), signature.encode("ascii")):
         raise ValueError("Invalid sales conversation state.")
     signed = SignedState.model_validate_json(base64.urlsafe_b64decode(data))
     if signed.expires > int(time()):
@@ -508,11 +509,11 @@ def read_sales_state(session: SalesConversation) -> SalesState:
     return SalesState()
 
 
-def issue_sales_state(session: SalesConversation, state: SalesState) -> str:
+def issue_sales_state(session: SalesConversation, state: SalesState, dataset: str | None = None) -> str:
     """Return a short-lived, backend-authored continuation token."""
     signed = SignedState(expires=int(time()) + STATE_SECONDS, state=state)
     encoded = base64.urlsafe_b64encode(signed.model_dump_json(exclude_none=True).encode("utf-8"))
-    return f"{encoded.decode('ascii')}.{_signature(_signing_key(), session, encoded)}"
+    return f"{encoded.decode('ascii')}.{_signature(_signing_key(), session, encoded, dataset)}"
 
 
 def match_choice(question: str, pending: PendingClarification) -> int | None:

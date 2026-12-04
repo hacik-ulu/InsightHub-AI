@@ -7,8 +7,8 @@ import plotly.graph_objects as go
 import streamlit as st
 from streamlit.navigation.page import StreamlitPage
 
-from frontend.api_client import RevenueRow, SalesAnalytics, UploadError, UploadReport, fetch_sales_analytics
-from frontend.data_quality import REPORT_KEY
+from frontend.api_client import DatasetExpired, RevenueRow, SalesAnalytics, UploadError, fetch_sales_analytics
+from frontend.sales_session import active_dataset, reset_sales_dataset
 from frontend.ui import (
     BLUE,
     BORDER,
@@ -20,7 +20,7 @@ from frontend.ui import (
     page_heading,
 )
 from localization import (
-    DEFAULT_LANGUAGE, PLOTLY_TURKISH, Language, currency_affixes, distinct_labels,
+    DATASET_NOTICE, DEFAULT_LANGUAGE, PLOTLY_TURKISH, Language, currency_affixes, distinct_labels,
     format_currency, format_month, format_number, format_percent, translate,
 )
 
@@ -168,34 +168,27 @@ def build_sales_charts(
 
 
 def render_sales_analytics(data_quality_page: StreamlitPage) -> None:
-    """Show the upload report or recover aggregates from persisted sales."""
+    """Show the active dataset's server-authorized sales aggregates."""
     language = current_language()
     page_heading(
         "sales", translate("Sales Analytics", language),
         translate("Revenue and order performance across your analyzed sales.", language),
     )
-    report: UploadReport | None = st.session_state.get(REPORT_KEY)
-    if report is None:
-        try:
-            analytics = fetch_sales_analytics(language)
-        except UploadError as error:
-            st.warning(str(error))
-            st.button(translate("Try again", language), key="retry-sales-analytics")
-            return
-        if analytics is None:
-            st.info(translate("Upload and analyze a sales CSV in Data Quality to see sales analytics.", language))
-            st.page_link(data_quality_page, label=translate("Go to Data Quality", language))
-            return
-    elif report["valid_records"] == 0:
-        st.info(translate("No valid sales records were found. Review the errors in Data Quality.", language))
-        st.page_link(data_quality_page, label=translate("Go to Data Quality", language))
+    st.info(translate(DATASET_NOTICE, language))
+    st.page_link(data_quality_page, label=translate("Upload sales data", language))
+    dataset = active_dataset()
+    try:
+        analytics = fetch_sales_analytics(language, dataset_token=dataset)
+    except DatasetExpired:
+        reset_sales_dataset()
+        st.rerun()
+    except UploadError as error:
+        st.warning(str(error))
+        st.button(translate("Try again", language), key="retry-sales-analytics")
         return
-
-    else:
-        analytics = report.get("analytics")
+    st.caption(translate("Personal Dataset" if dataset else "Default Sample Dataset", language))
     if analytics is None:
-        st.info(translate("Sales analytics are unavailable for this report. Reanalyze it in Data Quality.", language))
-        st.page_link(data_quality_page, label=translate("Go to Data Quality", language))
+        st.warning(translate("Sales data is temporarily unavailable.", language))
         return
 
     revenue, orders, units, average = st.columns(4, gap="small")

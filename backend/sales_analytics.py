@@ -7,10 +7,11 @@ from typing import TypedDict
 import pandas as pd
 from sqlalchemy import extract, select
 from sqlalchemy.engine import Connection
+from sqlalchemy.sql import FromClause
 
 from .analysis_runtime import execute_analysis_select
 from .sales_semantics import MEASURES, ORDER_VALUE_FIELDS, average_order_value, measure_expression
-from .sales_storage import Sale
+from .sales_storage import DEMO_SALES
 
 Money = float | str
 RevenueRow = dict[str, Money]
@@ -28,9 +29,8 @@ class SalesAnalytics(TypedDict):
     top_products: list[RevenueRow]
 
 
-def read_sales_analytics(connection: Connection) -> SalesAnalytics | None:
+def read_sales_analytics(connection: Connection, sales: FromClause = DEMO_SALES) -> SalesAnalytics | None:
     """Read only aggregated dashboard results from the persisted sales snapshot."""
-    sales = Sale.__table__
     revenue = measure_expression(sales, "revenue").label("revenue")
     orders = measure_expression(sales, "order_count")
     units = measure_expression(sales, "units_sold")

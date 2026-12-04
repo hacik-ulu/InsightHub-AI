@@ -114,7 +114,7 @@ def test_rejects_unapproved_plans_before_querying(
 def test_empty_database_has_no_numeric_answer(
     authenticated_client: TestClient, gemini: tuple[Mock, Mock],
 ) -> None:
-    gemini[1].return_value.text = '{"operation":"total_revenue","language":"en"}'
+    gemini[1].return_value.text = '{"operation":"total_revenue","language":"en","year":1900}'
     response = authenticated_client.post("/ai/ask", json={"question": "What was total revenue?"})
     assert response.status_code == 200
     result = response.json()
@@ -499,7 +499,9 @@ def test_analyst_localizes_empty_and_unsupported_answers(
     authenticated_client: TestClient, gemini: tuple[Mock, Mock],
     operation: str, status: int, key: str, expected: str,
 ) -> None:
-    gemini[1].return_value.text = json.dumps({"operation": operation, "language": "en"})
+    gemini[1].return_value.text = json.dumps({
+        "operation": operation, "language": "en", **({"year": 1900} if operation == "total_revenue" else {}),
+    })
     response = authenticated_client.post(
         "/ai/ask", json={"question": "Analyze my sales", "language": "tr"},
     )

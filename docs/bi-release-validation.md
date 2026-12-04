@@ -33,6 +33,8 @@ Gemini responses. The PostgreSQL fixture test is skipped by default.
 Use a dedicated local database named `insighthub_bi_test` on a direct loopback
 connection. Prepare its empty `sales` table using the existing project schema.
 Load the following six synthetic records into that database only.
+The expression check uses that synthetic table explicitly. The default
+automated suite separately verifies private dataset authorization and expiry.
 
 ```sql
 INSERT INTO sales (order_id, order_date, product_name, category, quantity, unit_price, region)

@@ -10,6 +10,7 @@ from sqlalchemy.engine import make_url
 
 from backend import ai_analyst, database
 from backend.analytics_plan import CanonicalPlan
+from backend.sales_storage import Sale
 
 
 @pytest.mark.skipif(
@@ -27,6 +28,8 @@ def test_bi_postgresql_release_fixture(authenticated_client, monkeypatch):
         pytest.fail("Use a direct loopback connection to the dedicated insighthub_bi_test database.")
     engine = create_engine(url, connect_args={"connect_timeout": 3}, hide_parameters=True)
     monkeypatch.setattr(database, "get_engine", lambda: engine)
+    # This loopback fixture exercises read-only PostgreSQL expressions, not dataset authorization.
+    monkeypatch.setitem(vars(ai_analyst), "sales_source", lambda _connection, _dataset: Sale.__table__)
 
     def execute(step, *, stateful=False):
         plan = CanonicalPlan.model_validate_json(json.dumps({

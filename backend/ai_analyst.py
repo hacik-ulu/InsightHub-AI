@@ -30,14 +30,15 @@ from .analysis_runtime import (
     analysis_request_id, logger, measure_phase, phase_timeout,
 )
 from .analytics_engine import build_query as _sales_query
-from .analytics_engine import build_evidence, format_result, read_date_coverage
+from .analytics_engine import build_evidence, format_result, read_date_coverage, use_sales_source
 from .analytics_plan import (
     AnalysisPlan, AnalysisResult, AnalysisSpec,
     AnalysisStep, AnalyzeIntent, CanonicalPlan, CanonicalStep, ClarificationReason, ClarifyIntent, PlanComparison,
     PlanIssue, TimeScope,
     adapt_analysis_plan, plan_issues, project_analysis_steps,
 )
-from .authentication import require_app_access
+from .authentication import require_app_access, require_sales_dataset
+from .sales_storage import DatasetUnavailable, sales_source
 from .bi_provider import ProviderCall, ProviderFailure
 from .deployment import is_production
 from .missing_sales_metrics import missing_metric_language
@@ -515,7 +516,7 @@ def _compile_partial_turn(question: str, intent: SalesIntent, state: SalesState)
 
 def classify_question(
     question: str, *, context: list[str] | None = None,
-    state: SalesState | None = None, answer_language: Language | None = None,
+    state: SalesState | None = None, answer_language: Language | None = None, personal: bool = False,
 ) -> AnalysisPlan | CanonicalPlan | PlannedTurn:
     """Ask Gemini for a constrained plan and validate it locally."""
     # Retain the unavailable-profit response for older API clients without
@@ -544,10 +545,14 @@ def classify_question(
         contents = json.dumps({
             "question": question, "answer_language": answer_language,
             "sales_scope": {
-                "prior": [step.model_dump(mode="json", exclude_defaults=True, exclude_none=True)
+                "prior": [step.model_dump(
+                    mode="json", exclude_defaults=True, exclude_none=True,
+                    exclude={"label_filters", "comparison", "reference"} if personal else None,
+                )
                           for step in state.prior],
-                "references": state.references,
-                **({"pending_options": [option.label for option in state.pending.options]} if state.pending else {}),
+                "references": [] if personal else state.references,
+                **({"pending_options": [option.label for option in state.pending.options]}
+                   if state.pending and not personal else {}),
             },
         }, ensure_ascii=False)
 
@@ -652,6 +657,7 @@ class SalesExecution:
 def query_sales(
     plan: AnalysisPlan | CanonicalPlan, *, resolve_labels: bool = False,
     requested_scope: ExplicitScope | None = None, prior: CanonicalStep | None = None, restore_scope: bool = True,
+    dataset: str | None = None,
 ) -> SalesExecution:
     """Resolve intent before querying and evaluate executable steps in one snapshot."""
     if isinstance(plan, AnalysisPlan):
@@ -733,26 +739,29 @@ def query_sales(
             phase_timeout("db", 1)
             if connection.dialect.name == "postgresql":
                 connection.exec_driver_sql("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
-            for scope in checked:
-                if resolve_labels and isinstance(plan, CanonicalPlan):
-                    try:
-                        resolved, ambiguity = resolve_entities(connection, [scope])
-                    except ValidationError:
-                        resolved, ambiguity = [], None
-                    if not resolved:
-                        notices.extend(_entity_clarification(plan.language).results)
-                        pending = pending or ambiguity
-                        continue
-                    scope = resolved[0]
-                executable.append(scope)
-            coverage = read_date_coverage(connection) if executable and (
-                resolve_labels or isinstance(plan, CanonicalPlan)
-            ) else None
-            records = [
-                execute_analysis_select(connection, _sales_query(scope)).mappings().all()
-                for scope in executable
-            ]
-            phase_timeout("db", 1)
+            with use_sales_source(sales_source(connection, dataset)):
+                for scope in checked:
+                    if resolve_labels and isinstance(plan, CanonicalPlan):
+                        try:
+                            resolved, ambiguity = resolve_entities(connection, [scope])
+                        except ValidationError:
+                            resolved, ambiguity = [], None
+                        if not resolved:
+                            notices.extend(_entity_clarification(plan.language).results)
+                            pending = pending or ambiguity
+                            continue
+                        scope = resolved[0]
+                    executable.append(scope)
+                coverage = read_date_coverage(connection) if executable and (
+                    resolve_labels or isinstance(plan, CanonicalPlan)
+                ) else None
+                records = [
+                    execute_analysis_select(connection, _sales_query(scope)).mappings().all()
+                    for scope in executable
+                ]
+                phase_timeout("db", 1)
+    except DatasetUnavailable:
+        raise HTTPException(410, "The personal dataset has expired or is unavailable.") from None
     except (AnalysisDeadline, SQLAlchemyTimeout):
         raise AnalystError(
             504, "The sales database timed out. Try again.", code="database_timeout", stage="db",
@@ -796,7 +805,7 @@ def _entity_clarification(
         503: {"description": "Application key, AI service, or sales data unavailable"},
     },
 )
-def ask_sales_question(request: AnalystQuestion) -> AnalystReply:
+def ask_sales_question(request: AnalystQuestion, dataset: str | None = Depends(require_sales_dataset)) -> AnalystReply:
     """Return an answer grounded in the configured PostgreSQL sales table."""
     language = request.language or DEFAULT_LANGUAGE
     session = request.conversation
@@ -804,7 +813,7 @@ def ask_sales_question(request: AnalystQuestion) -> AnalystReply:
     try:
         if session is not None:
             try:
-                state = read_sales_state(session)
+                state = read_sales_state(session, dataset)
             except ExpiredSalesClarification:
                 raise AnalystError(
                     422, "The clarification expired. Please ask the question again.",
@@ -826,7 +835,7 @@ def ask_sales_question(request: AnalystQuestion) -> AnalystReply:
                 classified = choose_option(state.pending, choice, language)
             else:
                 classified = classify_question(
-                    request.question, state=state, answer_language=request.language,
+                    request.question, state=state, answer_language=request.language, personal=dataset is not None,
                 )
         elif request.context:
             classified = classify_question(request.question, context=request.context)
@@ -857,7 +866,7 @@ def ask_sales_question(request: AnalystQuestion) -> AnalystReply:
                 turn = replace(turn, pending=None)
         execution = query_sales(
             plan, resolve_labels=session is not None, requested_scope=scope,
-            prior=prior, restore_scope=not turn.notices,
+            prior=prior, restore_scope=not turn.notices, dataset=dataset,
         )
     except AnalystError as error:
         headers = {
@@ -893,7 +902,7 @@ def ask_sales_question(request: AnalystQuestion) -> AnalystReply:
                 references=state.references if turn.continues else [],
                 pending=pending,
             )
-        token = issue_sales_state(session, next_state)
+        token = issue_sales_state(session, next_state, dataset)
     if pending is not None:
         clarification = ClarificationReply(
             reason=pending.reason, options=[option.label for option in pending.options],

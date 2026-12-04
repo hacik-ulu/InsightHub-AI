@@ -51,10 +51,19 @@ class UploadReport(TypedDict):
     errors: list[dict[str, object]]
     preview: list[dict[str, object]]
     analytics: NotRequired[SalesAnalytics]
+    dataset_token: NotRequired[str]
+    dataset_expires_at: NotRequired[int]
 
 
 class UploadError(Exception):
     """An upload failure with a message suitable for the interface."""
+
+
+class DatasetExpired(UploadError):
+    """A personal dataset can no longer be read or replaced."""
+
+
+DATASET_EXPIRED = "The personal dataset has expired or is unavailable."
 
 
 class ChatRequestError(Exception):
@@ -199,11 +208,18 @@ def is_backend_online() -> bool:
     return isinstance(payload, dict) and payload.get("status") == "ok"
 
 
-def fetch_sales_analytics(language: Language) -> SalesAnalytics | None:
+def _sales_headers(dataset_token: str | None) -> dict[str, str]:
+    headers = _app_access_headers()
+    if dataset_token is not None:
+        headers["X-Sales-Dataset"] = dataset_token
+    return headers
+
+
+def fetch_sales_analytics(language: Language, *, dataset_token: str | None = None) -> SalesAnalytics | None:
     """Load only persisted aggregates through the protected backend."""
     try:
         response = requests.get(
-            f"{_api_base_url()}/sales/analytics", headers=_app_access_headers(),
+            f"{_api_base_url()}/sales/analytics", headers=_sales_headers(dataset_token),
             timeout=SALES_TIMEOUT_SECONDS, allow_redirects=False,
         )
     except APIConfigurationError:
@@ -212,6 +228,8 @@ def fetch_sales_analytics(language: Language) -> SalesAnalytics | None:
         raise UploadError(_with_cold_start_hint(translate(RETRY_CONNECTION, language), language)) from None
     except requests.RequestException:
         raise UploadError(translate(RETRY_CONNECTION, language)) from None
+    if response.status_code == 410:
+        raise DatasetExpired(translate(DATASET_EXPIRED, language))
     if response.status_code != 200:
         raise UploadError(_unavailable(response, language))
     try:
@@ -227,13 +245,14 @@ def fetch_sales_analytics(language: Language) -> SalesAnalytics | None:
 
 def upload_sales_csv(
     filename: str, content: bytes, language: Language = DEFAULT_LANGUAGE,
+    *, dataset_token: str | None = None,
 ) -> UploadReport:
     """Upload a CSV and return the backend's validation report and preview."""
     try:
         response = requests.post(
             f"{_api_base_url()}/upload",
             files={"file": (filename, content, "text/csv")},
-            headers=_app_access_headers(),
+            headers=_sales_headers(dataset_token),
             timeout=UPLOAD_TIMEOUT_SECONDS,
             allow_redirects=False,
         )
@@ -252,6 +271,8 @@ def upload_sales_csv(
         payload = None
 
     if response.status_code != 200:
+        if response.status_code == 410:
+            raise DatasetExpired(translate(DATASET_EXPIRED, language))
         unavailable = response.status_code >= 500
         fallback = _unavailable(response, language) if unavailable else translate(
             "We couldn't process your file. Check the file and try again.", language,
@@ -282,6 +303,7 @@ def upload_sales_csv(
 def ask_sales_question(
     question: str, language: Language | None = None, *, context: list[str] | None = None,
     conversation: SalesConversation | None = None,
+    dataset_token: str | None = None,
 ) -> AnalystReply:
     """Submit a sales question to FastAPI and return its grounded answer."""
     display_language = language or DEFAULT_LANGUAGE
@@ -296,7 +318,7 @@ def ask_sales_question(
         response = requests.post(
             f"{_api_base_url()}/ai/ask",
             json=body,
-            headers=_app_access_headers(),
+            headers=_sales_headers(dataset_token),
             timeout=SALES_TIMEOUT_SECONDS,
             allow_redirects=False,
         )
@@ -318,6 +340,8 @@ def ask_sales_question(
         payload = None
 
     if response.status_code != 200:
+        if response.status_code == 410:
+            raise AnalystRequestError(translate(DATASET_EXPIRED, display_language), code="dataset_expired")
         diagnostics = {
             "code": response.headers.get("X-Analysis-Code"),
             "stage": response.headers.get("X-Analysis-Stage"),

@@ -9,12 +9,11 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.engine import Engine
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session
 
 from backend import database
 from backend.data_cleaning import clean_sales
 from backend.data_validation import read_sales_csv
-from backend.sales_storage import Sale, save_sales
+from backend.sales_storage import DATASETS, PRIVATE_SALES, dataset_key, replace_dataset
 
 HEADER = "order_id,order_date,product_name,category,quantity,unit_price,region\n"
 FIRST = "ORD-0001,2025-01-07,Mouse,Electronics,2,549.90,Marmara\n"
@@ -43,7 +42,7 @@ def test_reads_neon_settings_with_environment_precedence(
     assert database._database_url().database == "env_db"
 
 
-def test_upload_preserves_first_record_and_inserts_new_orders(
+def test_upload_replaces_only_the_current_personal_dataset(
     test_database: Engine, authenticated_client: TestClient,
 ) -> None:
     invalid = "ORD-0002,2025-01-07,Mouse,Electronics,0,549.90,Marmara\n"
@@ -63,20 +62,22 @@ def test_upload_preserves_first_record_and_inserts_new_orders(
     assert response.status_code == 200
     assert response.json()["analytics"]["total_orders"] == 2
 
-    with Session(test_database) as session:
-        sale, added = session.scalars(select(Sale).order_by(Sale.order_id)).all()
+    with test_database.connect() as connection:
+        sale, added = connection.execute(select(PRIVATE_SALES).order_by(PRIVATE_SALES.c.order_id)).all()
         assert sale.order_id == "ORD-0001"
-        assert sale.order_date.isoformat() == "2025-01-07"
-        assert sale.product_name == "Mouse"
-        assert sale.quantity == 2
-        assert sale.unit_price == Decimal("549.90")
-        assert sale.region == "Marmara"
+        assert sale.order_date.isoformat() == "2025-02-03"
+        assert sale.product_name == "Keyboard"
+        assert sale.quantity == 3
+        assert sale.unit_price == Decimal("199.95")
+        assert sale.region == "Aegean"
         assert added.order_id == "ORD-0003"
+        assert connection.execute(select(DATASETS.c.id)).scalar_one() == dataset_key(response.json()["dataset_token"])
 
 
 def test_failed_batch_rolls_back_new_records(test_database: Engine) -> None:
     batch, _ = clean_sales(read_sales_csv(StringIO(HEADER + FIRST)))
-    save_sales(batch)
+    token, _ = replace_dataset(batch, None)
+    key = dataset_key(token)
 
     incoming = (
         "ORD-0001,2025-02-03,Keyboard,Electronics,3,199.95,Aegean\n"
@@ -87,10 +88,11 @@ def test_failed_batch_rolls_back_new_records(test_database: Engine) -> None:
     batch.loc[2, "quantity"] = 0
 
     with pytest.raises(IntegrityError):
-        save_sales(batch)
+        replace_dataset(batch, key)
 
-    with Session(test_database) as session:
-        sale = session.scalars(select(Sale)).one()
+    with test_database.connect() as connection:
+        sale = connection.execute(select(PRIVATE_SALES)).one()
+        assert sale.dataset_id == key
         assert sale.order_id == "ORD-0001"
         assert sale.product_name == "Mouse"
         assert sale.quantity == 2

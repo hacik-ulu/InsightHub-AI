@@ -15,9 +15,20 @@ GEMINI_TEMPORARY_NOTICE = (
     "This demo uses the free tier of the Google Gemini API. Your request could not be completed "
     "due to usage limits or temporary service disruptions. Please try again shortly."
 )
+DATASET_NOTICE = (
+    "The application comes preloaded with sample sales data. You can also upload your own CSV file "
+    "to analyze your data. Uploaded data is isolated to your session."
+)
 
 # English text is also the lookup key for existing API error details.
 _TURKISH = {
+    DATASET_NOTICE: (
+        "Uygulama, varsayılan örnek satış verileriyle kullanıma hazırdır. Dilerseniz kendi CSV dosyanızı "
+        "yükleyerek verilerinizi analiz edebilirsiniz. Yüklediğiniz veriler yalnızca sizin oturumunuza özeldir."
+    ),
+    "Default Sample Dataset": "Varsayılan örnek veri seti",
+    "Personal Dataset": "Kişisel veri seti",
+    "The personal dataset has expired or is unavailable.": "Kişisel veri setinin süresi doldu veya veri setine erişilemiyor.",
     GEMINI_TEMPORARY_NOTICE: (
         "Bu demo, Google Gemini API'nin ücretsiz kullanım katmanını kullanmaktadır. "
         "Kullanım sınırları veya sağlayıcı kaynaklı geçici hizmet sorunları nedeniyle "

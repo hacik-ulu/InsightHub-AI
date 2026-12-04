@@ -11,7 +11,19 @@ from sqlalchemy.pool import StaticPool
 
 from backend import ai_rate_limit, database
 from backend.main import app
-from backend.sales_storage import initialize_database
+from backend.sales_storage import Base, initialize_database
+
+
+class SalesClient(TestClient):
+    """Keep fixture uploads in the same simulated visitor session."""
+
+    def post(self, url, **kwargs):
+        response = super().post(url, **kwargs)
+        if url == "/upload" and response.status_code == 200:
+            token = response.json().get("dataset_token")
+            if token:
+                self.headers["X-Sales-Dataset"] = token
+        return response
 
 
 @pytest.fixture(autouse=True)
@@ -23,7 +35,7 @@ def app_access_key(monkeypatch: pytest.MonkeyPatch) -> str:
 
 @pytest.fixture
 def authenticated_client(app_access_key: str) -> Iterator[TestClient]:
-    with TestClient(app, headers={"X-App-Key": app_access_key}) as client:
+    with SalesClient(app, headers={"X-App-Key": app_access_key}) as client:
         yield client
 
 
@@ -43,6 +55,7 @@ def test_database(monkeypatch: pytest.MonkeyPatch) -> Iterator[Engine]:
     monkeypatch.setattr(database, "get_engine", lambda: engine)
     try:
         initialize_database()
+        Base.metadata.create_all(engine, tables=[Base.metadata.tables["sales"]])
         yield engine
     finally:
         engine.dispose()

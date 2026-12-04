@@ -48,16 +48,17 @@ def open_page(ui: AppTest, title: str) -> None:
     assert ui.subheader[0].value == title
 
 
-def test_directs_users_to_data_quality_without_a_report(
+def test_shows_read_only_demo_without_an_upload(
     dashboard: tuple[AppTest, Mock],
 ) -> None:
     ui, post = dashboard
 
     open_page(ui, "Sales Analytics")
 
-    assert "Upload and analyze a sales CSV in Data Quality" in ui.info[0].value
-    assert any(link.value == "Go to Data Quality" for link in ui.main.page_link)
-    assert not ui.metric and not ui.get("plotly_chart")
+    assert "preloaded with sample sales data" in ui.info[0].value
+    assert any(link.value == "Upload sales data" for link in ui.main.page_link)
+    assert any(item.value == "Default Sample Dataset" for item in ui.caption)
+    assert len(ui.get("plotly_chart")) == 4
     post.assert_not_called()
 
 
@@ -81,7 +82,7 @@ def test_backend_startup_does_not_look_like_missing_sales(dashboard, monkeypatch
     )))
     open_page(ui, "Sales Analytics")
     assert "getting ready" in ui.warning[0].value
-    assert not ui.info
+    assert not ui.metric
     assert any(button.label == "Try again" for button in ui.button)
     post.assert_not_called()
 
@@ -131,7 +132,7 @@ def test_reuses_full_backend_analytics_and_renders_four_charts(
     post.assert_called_once()
 
 
-def test_shows_no_valid_records_without_empty_charts(
+def test_invalid_upload_keeps_demo_charts(
     dashboard: tuple[AppTest, Mock],
 ) -> None:
     ui, post = dashboard
@@ -144,8 +145,8 @@ def test_shows_no_valid_records_without_empty_charts(
 
     open_page(ui, "Sales Analytics")
 
-    assert "No valid sales records were found" in ui.info[0].value
-    assert not ui.metric and not ui.get("plotly_chart")
+    assert any(item.value == "Default Sample Dataset" for item in ui.caption)
+    assert len(ui.get("plotly_chart")) == 4
     post.assert_called_once()
 
 

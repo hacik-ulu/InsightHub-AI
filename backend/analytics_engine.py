@@ -1,7 +1,9 @@
 """Build bounded, read-only sales aggregates from validated plans."""
 
 from calendar import monthrange
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
+from contextvars import ContextVar
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal, localcontext
 from statistics import median
@@ -22,9 +24,25 @@ from .sales_semantics import (
     LABEL_DIMENSIONS, MEASURES, TIME_DIMENSIONS, Dimension, MeasureName, average_order_value,
     field_expression, measure_expression,
 )
-from .sales_storage import Sale
+from .sales_storage import DEMO_SALES
 
-SALES = Sale.__table__
+SALES = DEMO_SALES
+QUERY_SOURCE: ContextVar[FromClause | None] = ContextVar("sales_query_source", default=None)
+
+
+@contextmanager
+def use_sales_source(source: FromClause) -> Iterator[None]:
+    token = QUERY_SOURCE.set(source)
+    try:
+        yield
+    finally:
+        QUERY_SOURCE.reset(token)
+
+
+def _sales() -> FromClause:
+    source = QUERY_SOURCE.get()
+    return SALES if source is None else source
+
 LABEL_COLUMNS = LABEL_DIMENSIONS
 LEGACY_GROUPS: dict[str, Group] = {
     "top_product": "product",
@@ -57,10 +75,10 @@ def _date_bounds(scope: TimeScope) -> tuple[date, date] | None:
 def _date_filters(scope: TimeScope) -> list[ColumnElement[bool]]:
     bounds = _date_bounds(scope)
     if bounds is not None:
-        return [SALES.c.order_date.between(*bounds)]
+        return [_sales().c.order_date.between(*bounds)]
     first, last = _calendar_months(scope)
     if (first, last) != (1, 12):
-        return [extract("month", SALES.c.order_date).between(first, last)]
+        return [extract("month", _sales().c.order_date).between(first, last)]
     return []
 
 
@@ -75,7 +93,7 @@ def find_entity_candidates(
     """Resolve catalog aliases and look up bounded exact or prefix matches."""
     if len(lookup_labels(dimension, value)) > 1 or value in known_labels(dimension):
         return [canonical_label(dimension, value)]
-    column = SALES.c[LABEL_COLUMNS[dimension]]
+    column = _sales().c[LABEL_COLUMNS[dimension]]
     exact = _label_filter(column, dimension, [value])
     matches = execute_analysis_select(
         connection,
@@ -95,7 +113,7 @@ def find_entity_candidates(
 def _filters(step: CanonicalStep) -> list[ColumnElement[bool]]:
     filters = _date_filters(step.period)
     filters.extend(
-        _label_filter(SALES.c[LABEL_COLUMNS[group]], group, values)
+        _label_filter(_sales().c[LABEL_COLUMNS[group]], group, values)
         for group, values in step.label_filters.items()
     )
     operators = {
@@ -103,7 +121,7 @@ def _filters(step: CanonicalStep) -> list[ColumnElement[bool]]:
         "lt": ColumnElement.__lt__, "lte": ColumnElement.__le__,
     }
     filters.extend(
-        operators[item.operator](field_expression(SALES, item.field), item.value)
+        operators[item.operator](field_expression(_sales(), item.field), item.value)
         for item in step.numeric_filters
     )
     return filters
@@ -171,7 +189,7 @@ def _share_query(step: CanonicalStep) -> Select:
     """Calculate a selected numerator while retaining the entire filtered denominator."""
     reference = step.reference
     assert reference is not None
-    scoped = select(SALES).where(*_filters(step)).cte("scoped_sales")
+    scoped = select(_sales()).where(*_filters(step)).cte("scoped_sales")
     revenue = measure_expression(scoped, "revenue")
     total = select(revenue).scalar_subquery().label("total_revenue")
     if reference.region is not None:
@@ -202,14 +220,14 @@ def _comparison_query(
         scopes = [_date_filters(period) for period in target.periods]
     else:
         assert target.dimension is not None and target.values is not None
-        column = SALES.c[LABEL_COLUMNS[target.dimension]]
+        column = _sales().c[LABEL_COLUMNS[target.dimension]]
         scopes = [[_label_filter(column, target.dimension, [value])] for value in target.values]
     group_columns = [
-        column for columns_for_group in _group_expressions(SALES, step).values() for column in columns_for_group
+        column for columns_for_group in _group_expressions(_sales(), step).values() for column in columns_for_group
     ]
     cohorts = union_all(*(
         select(literal(index).label("position"), *group_columns, *columns)
-        .select_from(SALES).where(*filters, *scope).group_by(*group_columns)
+        .select_from(_sales()).where(*filters, *scope).group_by(*group_columns)
         for index, scope in enumerate(scopes)
     )).subquery()
     if group_columns:
@@ -253,24 +271,24 @@ def build_query(plan: AnalysisStep | CanonicalStep) -> Select:
 
     measures: dict[MeasureName, ColumnElement] = {}
     for name in plan.measures:
-        measures[name] = measure_expression(SALES, name).label(name)
+        measures[name] = measure_expression(_sales(), name).label(name)
     columns = [func.count().label("matched"), *measures.values()]
     if "average_order_value" in measures:
         for name in ("revenue", "order_count"):
             if name not in measures:
-                columns.append(measure_expression(SALES, name).label(name))
+                columns.append(measure_expression(_sales(), name).label(name))
     if "revenue_share" in measures:
         columns.append(
-            func.sum(measure_expression(SALES, "revenue")).over().label("total_revenue"),
+            func.sum(measure_expression(_sales(), "revenue")).over().label("total_revenue"),
         )
     if "units_share" in measures:
-        columns.append(func.sum(measure_expression(SALES, "units_sold")).over().label("total_units"))
+        columns.append(func.sum(measure_expression(_sales(), "units_sold")).over().label("total_units"))
     filters = _filters(plan)
     if plan.comparison is not None:
         return _comparison_query(plan, columns, filters)
-    groups = _group_expressions(SALES, plan)
+    groups = _group_expressions(_sales(), plan)
     dimensions = [column for group in groups.values() for column in group]
-    query = select(*dimensions, *columns).select_from(SALES).where(*filters)
+    query = select(*dimensions, *columns).select_from(_sales()).where(*filters)
     if dimensions:
         query = query.group_by(*dimensions).order_by(*_ordering(plan, groups, measures))
     return query.limit(plan.limit or MAX_RESULT_ROWS + 1)
@@ -279,7 +297,7 @@ def build_query(plan: AnalysisStep | CanonicalStep) -> Select:
 def read_date_coverage(connection: Connection) -> tuple[date | None, date | None]:
     """Read the observed date bounds in the same snapshot as the analysis."""
     first, last = execute_analysis_select(
-        connection, select(func.min(SALES.c.order_date), func.max(SALES.c.order_date)),
+        connection, select(func.min(_sales().c.order_date), func.max(_sales().c.order_date)),
     ).one()
     return first, last
 

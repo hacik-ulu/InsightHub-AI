@@ -23,9 +23,9 @@ def operations(monkeypatch: pytest.MonkeyPatch) -> tuple[Mock, Mock]:
     classify = Mock(return_value=ai_analyst.AnalysisPlan(
         operation="total_revenue", language="en",
     ))
-    save = Mock()
+    save = Mock(return_value=("fixture-token", 1))
     monkeypatch.setattr(ai_analyst, "classify_question", classify)
-    monkeypatch.setattr("backend.upload.save_sales", save)
+    monkeypatch.setattr("backend.upload.replace_dataset", save)
     return classify, save
 
 
