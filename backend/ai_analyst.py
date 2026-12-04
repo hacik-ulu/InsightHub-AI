@@ -19,7 +19,7 @@ from sqlalchemy.exc import DBAPIError, SQLAlchemyError, TimeoutError as SQLAlche
 
 from conversation import ConversationContext, QuestionText, SalesConversation
 from localization import (
-    ANALYSIS_SEPARATOR, DEFAULT_LANGUAGE, Language, clarification_message, format_analysis_answer,
+    ANALYSIS_SEPARATOR, DEFAULT_LANGUAGE, Language, canonical_label, clarification_message, format_analysis_answer,
     intent_message, translate,
 )
 
@@ -33,7 +33,8 @@ from .analytics_engine import build_query as _sales_query
 from .analytics_engine import build_evidence, format_result, read_date_coverage
 from .analytics_plan import (
     AnalysisPlan, AnalysisResult, AnalysisSpec,
-    AnalysisStep, AnalyzeIntent, CanonicalPlan, CanonicalStep, ClarificationReason, ClarifyIntent, PlanIssue, TimeScope,
+    AnalysisStep, AnalyzeIntent, CanonicalPlan, CanonicalStep, ClarificationReason, ClarifyIntent, PlanComparison,
+    PlanIssue, TimeScope,
     adapt_analysis_plan, plan_issues, project_analysis_steps,
 )
 from .authentication import require_app_access
@@ -46,7 +47,7 @@ from .sales_conversation import (
     executed_state, explicit_scope, independent_question, issue_sales_state, match_choice, ranking_choices,
     read_sales_state, resolve_entities, verify_scope,
 )
-from .sales_intent import INTENT_INSTRUCTION, SalesIntent, compile_intent, provider_schema as _provider_schema
+from .sales_intent import INTENT_INSTRUCTION, QueryIntent, SalesIntent, compile_intent, provider_schema as _provider_schema
 from .sales_semantics import planner_catalog
 
 GEMINI_MODEL = "gemini-3.5-flash-lite"
@@ -331,6 +332,7 @@ def _validate_provider_plan(
     if isinstance(decoded, dict) and decoded.get("version") == "2":
         try:
             intent = SalesIntent.model_validate_json(payload)
+            intent = _restore_direct_intent(question, intent, state or SalesState())
             if intent.source is not None and independent_question(question):
                 intent = intent.model_copy(update={"source": None})
             if len(intent.queries) + len(intent.unresolved) > MAX_STEPS:
@@ -373,6 +375,38 @@ def _validate_provider_plan(
     if plan.semantic is not None:
         raise InvalidSemanticPlan(issue, "Restore the explicit date scope from the current question.")
     raise _invalid_plan(issue)
+
+
+def _restore_direct_intent(question: str, intent: SalesIntent, state: SalesState) -> SalesIntent:
+    scope = explicit_scope(question, state)
+    if scope.same_period and not scope.months and len(state.prior) == 1 and len(intent.queries) <= 1:
+        if intent.action == "analyze" or (intent.action == "clarify" and intent.reason == "period_required"):
+            return intent.model_copy(update={
+                "action": "analyze", "source": 1, "reason": None, "alternatives": None,
+                "queries": intent.queries or [QueryIntent()],
+            })
+    if scope.comparison_targets and not scope.has_exclusion and scope.measures and len(intent.queries) <= 1:
+        if intent.action == "analyze" or (intent.action == "clarify" and intent.reason == "entity_required"):
+            dimension, labels = scope.comparison_targets
+            query = intent.queries[0] if intent.queries else QueryIntent()
+            if query.comparison is not None or query.share or query.ranking or query.sort or query.limit:
+                return intent
+            filters = dict(query.filters or {})
+            if dimension in filters and {
+                canonical_label(dimension, label) for label in filters[dimension]
+            } - set(labels):
+                return intent
+            filters.pop(dimension, None)
+            query = query.model_copy(update={
+                "comparison": PlanComparison(dimension=dimension, values=labels, change="absolute"),
+                "measures": sorted(set(query.measures or []) | scope.measures),
+                "dimensions": [group for group in query.dimensions or [] if group != dimension],
+                "filters": filters,
+            })
+            return intent.model_copy(update={
+                "action": "analyze", "queries": [query], "reason": None, "alternatives": None,
+            })
+    return intent
 
 
 def _compile_partial_turn(question: str, intent: SalesIntent, state: SalesState) -> PlannedTurn:
@@ -642,6 +676,8 @@ def query_sales(
                 }
                 legacy_step = AnalysisStep.model_validate({
                     **legacy_step.model_dump(), **verified.period.model_dump(), **changed_filters,
+                    **({"operation": "aggregate", "top_n": None}
+                       if scope.limit and verified.limit is None and legacy_step.operation == "top_n" else {}),
                 })
             output_steps.append(legacy_step)
     if not checked:

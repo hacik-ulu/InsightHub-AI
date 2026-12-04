@@ -7,7 +7,7 @@ import plotly.graph_objects as go
 import streamlit as st
 from streamlit.navigation.page import StreamlitPage
 
-from frontend.api_client import RevenueRow, SalesAnalytics, UploadReport
+from frontend.api_client import RevenueRow, SalesAnalytics, UploadError, UploadReport, fetch_sales_analytics
 from frontend.data_quality import REPORT_KEY
 from frontend.ui import (
     BLUE,
@@ -168,7 +168,7 @@ def build_sales_charts(
 
 
 def render_sales_analytics(data_quality_page: StreamlitPage) -> None:
-    """Show the report saved by Data Quality in the current session."""
+    """Show the upload report or recover aggregates from persisted sales."""
     language = current_language()
     page_heading(
         "sales", translate("Sales Analytics", language),
@@ -176,16 +176,23 @@ def render_sales_analytics(data_quality_page: StreamlitPage) -> None:
     )
     report: UploadReport | None = st.session_state.get(REPORT_KEY)
     if report is None:
-        st.info(translate("Upload and analyze a sales CSV in Data Quality to see sales analytics.", language))
-        st.page_link(data_quality_page, label=translate("Go to Data Quality", language))
-        return
-
-    if report["valid_records"] == 0:
+        try:
+            analytics = fetch_sales_analytics(language)
+        except UploadError as error:
+            st.warning(str(error))
+            st.button(translate("Try again", language), key="retry-sales-analytics")
+            return
+        if analytics is None:
+            st.info(translate("Upload and analyze a sales CSV in Data Quality to see sales analytics.", language))
+            st.page_link(data_quality_page, label=translate("Go to Data Quality", language))
+            return
+    elif report["valid_records"] == 0:
         st.info(translate("No valid sales records were found. Review the errors in Data Quality.", language))
         st.page_link(data_quality_page, label=translate("Go to Data Quality", language))
         return
 
-    analytics = report.get("analytics")
+    else:
+        analytics = report.get("analytics")
     if analytics is None:
         st.info(translate("Sales analytics are unavailable for this report. Reanalyze it in Data Quality.", language))
         st.page_link(data_quality_page, label=translate("Go to Data Quality", language))

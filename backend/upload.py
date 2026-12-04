@@ -7,11 +7,12 @@ import pandas as pd
 from fastapi import APIRouter, Depends, HTTPException, UploadFile
 from sqlalchemy.exc import SQLAlchemyError
 
+from . import database
 from .authentication import require_app_access
 from .data_cleaning import MissingColumnsError, clean_sales
 from .data_validation import read_sales_csv
 from .database import DatabaseConfigurationError
-from .sales_analytics import calculate_sales_analytics
+from .sales_analytics import SalesAnalytics, calculate_sales_analytics, read_sales_analytics
 from .sales_storage import save_sales
 
 MAX_FILE_SIZE = 5 * 1024 * 1024
@@ -24,6 +25,18 @@ CSV_CONTENT_TYPES = {
 }
 
 router = APIRouter()
+
+
+@router.get("/sales/analytics", dependencies=[Depends(require_app_access)])
+def stored_sales_analytics() -> SalesAnalytics | None:
+    """Return persisted aggregates, or null when sales storage is empty."""
+    try:
+        with database.get_engine().begin() as connection:
+            if connection.dialect.name == "postgresql":
+                connection.exec_driver_sql("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+            return read_sales_analytics(connection)
+    except (DatabaseConfigurationError, SQLAlchemyError):
+        raise HTTPException(503, "Sales data is temporarily unavailable.") from None
 
 
 @router.post(

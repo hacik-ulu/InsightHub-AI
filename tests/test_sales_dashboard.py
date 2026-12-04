@@ -4,6 +4,7 @@ import json
 from collections.abc import Iterator
 from pathlib import Path
 from unittest.mock import Mock
+from urllib.parse import urlsplit
 
 import pytest
 import pyarrow as pa
@@ -20,7 +21,9 @@ SAMPLE_DATA = ROOT / "sample_data"
 def dashboard(monkeypatch: pytest.MonkeyPatch) -> Iterator[tuple[AppTest, Mock]]:
     with TestClient(app) as backend:
         monkeypatch.setattr(
-            "requests.get", lambda *_args, **_kwargs: backend.get("/health")
+            "requests.get", lambda url, **kwargs: backend.get(
+                urlsplit(url).path, headers=kwargs.get("headers"),
+            )
         )
         post = Mock(
             side_effect=lambda _url, **kwargs: backend.post(
@@ -55,6 +58,31 @@ def test_directs_users_to_data_quality_without_a_report(
     assert "Upload and analyze a sales CSV in Data Quality" in ui.info[0].value
     assert any(link.value == "Go to Data Quality" for link in ui.main.page_link)
     assert not ui.metric and not ui.get("plotly_chart")
+    post.assert_not_called()
+
+
+def test_new_session_uses_persisted_sales_without_upload(authenticated_client, dashboard):
+    ui, post = dashboard
+    sample = SAMPLE_DATA / "retail_sales.csv"
+    uploaded = authenticated_client.post("/upload", files={"file": (sample.name, sample.read_bytes(), "text/csv")})
+    assert uploaded.status_code == 200
+    open_page(ui, "Sales Analytics")
+    assert {metric.label: metric.value for metric in ui.metric}["Total Revenue"] == "₺1,478,763.10"
+    assert len(ui.get("plotly_chart")) == 4
+    post.assert_not_called()
+
+
+def test_backend_startup_does_not_look_like_missing_sales(dashboard, monkeypatch):
+    ui, post = dashboard
+    monkeypatch.setenv("APP_ENV", "production")
+    monkeypatch.setenv("API_BASE_URL", "https://backend.example.com")
+    monkeypatch.setattr("requests.get", Mock(return_value=Mock(
+        status_code=503, headers={"Content-Type": "text/html"},
+    )))
+    open_page(ui, "Sales Analytics")
+    assert "getting ready" in ui.warning[0].value
+    assert not ui.info
+    assert any(button.label == "Try again" for button in ui.button)
     post.assert_not_called()
 
 

@@ -991,7 +991,8 @@ def test_current_month_and_region_override_dropped_follow_up_fields(seeded_clien
         ("Ocak 2025 Marmara cirosu?", {}, {"measures": ["revenue"], "period": {"year": 2025, "month": 1}},
          (1, ["Marmara"], "200.00")),
         ("Peki şubatta?", {"source": 1}, {}, (2, ["Marmara"], "100.00")),
-        ("Aynı ay Ege?", {"source": 1}, {"period": {"month": 1}}, (2, ["Aegean"], "20.00")),
+        ("Aynı ay Ege bölgesinde durum nasıl?", {"action": "clarify", "reason": "period_required"},
+         {"period": {"month": 1}}, (2, ["Aegean"], "20.00")),
         ("2025 toplam ciro ne kadar?", {"source": 1}, {"measures": ["revenue"], "period": {"year": 2025}},
          (None, None, "2350.00")),
     ]
@@ -1028,6 +1029,47 @@ def test_average_revenue_per_order_region_ranking_and_invalid_partial_step(seede
     assert reply["analysis"]["plan"]["regions"] == ["Aegean"]
     assert reply["additional_analyses"][0]["rows"] == []
     build_query.assert_called_once()
+
+
+def test_explicit_all_region_ranking_removes_invented_limit(seeded_client, provider):
+    data = (CSV.splitlines()[0] + "\nN,2025-01-05,Hat,Apparel,1,25,Black Sea\n"
+            "O,2025-01-06,Case,Electronics,2,60,Mediterranean\n"
+            "P,2025-01-07,Socks,Apparel,2,10,Central Anatolia\n")
+    assert seeded_client.post("/upload", files={"file": ("extra.csv", data.encode(), "text/csv")}).status_code == 200
+    provider.return_value.text = json.dumps({
+        "version": "2", "language": "tr", "action": "analyze", "queries": [{
+            "measures": ["average_order_value"], "dimensions": ["region"],
+            "ranking": {"by": "average_order_value", "direction": "desc", "limit": 3},
+        }],
+    })
+    response = _turn(seeded_client, str(uuid4()), "Her bölgenin sipariş başına ortalama gelirini büyükten küçüğe sırala", "tr")
+    assert response.status_code == 200, response.text
+    result = response.json()["analysis"]
+    assert result["plan"]["semantic"]["limit"] is None
+    assert [(row["region"], row["average_order_value"]) for row in result["rows"]] == [
+        ("Marmara", "244.44"), ("Mediterranean", "120.00"), ("Aegean", "40.00"),
+        ("Black Sea", "25.00"), ("Central Anatolia", "20.00"),
+    ]
+
+
+def test_explicit_region_comparison_recovers_from_entity_clarification(seeded_client, provider):
+    provider.return_value.text = json.dumps({
+        "version": "2", "language": "tr", "action": "clarify", "reason": "entity_required", "queries": [],
+    })
+    response = _turn(seeded_client, str(uuid4()), (
+        "Ege bölgesinin cirosu Marmara'dan neden düşük? Sipariş sayısı ve sipariş başına gelir açısından değerlendir"
+    ), "tr")
+    assert response.status_code == 200, response.text
+    payload = response.json()
+    assert "clarification" not in payload
+    result = payload["analysis"]
+    assert result["plan"]["semantic"]["comparison"]["values"] == ["Aegean", "Marmara"]
+    assert result["rows"] == [
+        {"region": "Aegean", "revenue": "160.00", "order_count": "4", "average_order_value": "40.00"},
+        {"region": "Marmara", "revenue": "2200.00", "order_count": "9", "average_order_value": "244.44"},
+    ]
+    assert result["changes"]["revenue"]["difference"] == "2040.00"
+    provider.assert_called_once()
 
 
 def test_intent_ranking_clarification_compiles_choices_without_model_plans(seeded_client, provider):

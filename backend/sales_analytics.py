@@ -5,8 +5,12 @@ from math import isfinite
 from typing import TypedDict
 
 import pandas as pd
+from sqlalchemy import extract, select
+from sqlalchemy.engine import Connection
 
-from .sales_semantics import MEASURES, ORDER_VALUE_FIELDS, average_order_value
+from .analysis_runtime import execute_analysis_select
+from .sales_semantics import MEASURES, ORDER_VALUE_FIELDS, average_order_value, measure_expression
+from .sales_storage import Sale
 
 Money = float | str
 RevenueRow = dict[str, Money]
@@ -22,6 +26,39 @@ class SalesAnalytics(TypedDict):
     revenue_by_category: list[RevenueRow]
     revenue_by_region: list[RevenueRow]
     top_products: list[RevenueRow]
+
+
+def read_sales_analytics(connection: Connection) -> SalesAnalytics | None:
+    """Read only aggregated dashboard results from the persisted sales snapshot."""
+    sales = Sale.__table__
+    revenue = measure_expression(sales, "revenue").label("revenue")
+    orders = measure_expression(sales, "order_count")
+    units = measure_expression(sales, "units_sold")
+    total, count, quantity = execute_analysis_select(connection, select(revenue, orders, units)).one()
+    if not count:
+        return None
+    year = extract("year", sales.c.order_date).label("year")
+    month = extract("month", sales.c.order_date).label("month")
+    monthly = execute_analysis_select(
+        connection, select(year, month, revenue).group_by(year, month).order_by(year, month),
+    )
+    monthly_revenue = [{"month": f"{int(y):04d}-{int(m):02d}", "revenue": _money(value)} for y, m, value in monthly]
+    grouped: dict[str, list[RevenueRow]] = {}
+    for field in ("category", "region", "product_name"):
+        column = sales.c[field]
+        statement = select(column, revenue).group_by(column)
+        statement = (statement.order_by(revenue.desc(), column).limit(5)
+                     if field == "product_name" else statement.order_by(column))
+        grouped[field] = [
+            {field: label, "revenue": _money(value)}
+            for label, value in execute_analysis_select(connection, statement)
+        ]
+    return {
+        "currency": "TRY", "total_revenue": _money(total), "total_orders": count,
+        "units_sold": int(quantity), "average_order_value": _money(average_order_value(total, count) or Decimal(0)),
+        "monthly_revenue": monthly_revenue, "revenue_by_category": grouped["category"],
+        "revenue_by_region": grouped["region"], "top_products": grouped["product_name"],
+    }
 
 
 def calculate_sales_analytics(cleaned: pd.DataFrame) -> SalesAnalytics:

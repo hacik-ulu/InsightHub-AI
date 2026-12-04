@@ -85,7 +85,7 @@ MEASURE_ALIASES: dict[MeasureName, tuple[str, ...]] = {
     "units_sold": ("sales units", "sales volume", "satış adedi", "adet"),
     "average_order_value": (
         "average revenue per order", "revenue per order", "aov",
-        "sipariş başına ortalama gelir", "sipariş başına ortalama ciro",
+        "sipariş başına ortalama gelir", "sipariş başına ortalama ciro", "sipariş başına gelir",
     ),
 }
 

@@ -193,6 +193,32 @@ def is_backend_online() -> bool:
     return isinstance(payload, dict) and payload.get("status") == "ok"
 
 
+def fetch_sales_analytics(language: Language) -> SalesAnalytics | None:
+    """Load only persisted aggregates through the protected backend."""
+    try:
+        response = requests.get(
+            f"{_api_base_url()}/sales/analytics", headers=_app_access_headers(),
+            timeout=SALES_TIMEOUT_SECONDS, allow_redirects=False,
+        )
+    except APIConfigurationError:
+        raise UploadError(translate(SYSTEM_UNAVAILABLE, language)) from None
+    except requests.Timeout:
+        raise UploadError(_with_cold_start_hint(translate(RETRY_CONNECTION, language), language)) from None
+    except requests.RequestException:
+        raise UploadError(translate(RETRY_CONNECTION, language)) from None
+    if response.status_code != 200:
+        raise UploadError(_unavailable(response, language))
+    try:
+        payload = response.json()
+    except (ValueError, requests.RequestException):
+        raise UploadError(translate(SYSTEM_UNAVAILABLE, language)) from None
+    if payload is None:
+        return None
+    if not isinstance(payload, dict) or not all(key in payload for key in SalesAnalytics.__annotations__):
+        raise UploadError(translate(SYSTEM_UNAVAILABLE, language))
+    return cast(SalesAnalytics, payload)
+
+
 def upload_sales_csv(
     filename: str, content: bytes, language: Language = DEFAULT_LANGUAGE,
 ) -> UploadReport:

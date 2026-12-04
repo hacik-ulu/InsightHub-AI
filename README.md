@@ -3,8 +3,8 @@
 InsightHub AI is a business intelligence workspace for retail and e-commerce sales. The Streamlit dashboard uses a FastAPI backend to validate sales CSVs, preview cleaned records, and visualize sales performance. Synthetic datasets are included for local testing.
 
 - **Data Quality** shows record counts, a quality score, row-level validation errors, and up to five cleaned records.
-- **Sales Analytics** reuses the most recent analysis in the current Streamlit session. It shows total revenue, orders, units sold, average order value, and interactive charts by month, category, region, and top product. All sales metrics use the full cleaned dataset and monetary values use TRY.
-- The sidebar shows the API connection status. **AI Data Analyst** answers Turkish and English questions about sales saved in PostgreSQL.
+- **Sales Analytics** shows the current session's upload report when available. A fresh session loads saved sales aggregates from PostgreSQL, so it can show totals and charts without another upload. Monetary values use TRY.
+- **AI Data Analyst** answers Turkish and English questions about sales saved in PostgreSQL.
 - **Knowledge Assistant** answers policy questions with excerpts from three synthetic Northstar Retail documents in English and Turkish.
 
 ## Project structure
@@ -58,6 +58,10 @@ Start Streamlit in a second terminal from the same project root:
 
 Open [the Streamlit workspace](http://localhost:8501). In **Data Quality**, choose `sample_data/retail_sales_invalid.csv` and click **Analyze Data**. The example contains 27 total, 5 valid, and 22 invalid records. Open **Sales Analytics** to explore the valid sales from the same upload. The clean example, `sample_data/retail_sales.csv`, contains 500 valid records.
 
+Open **Sales Analytics** in a fresh Streamlit session to see all persisted
+sales. If the backend is starting or unavailable, wait briefly and retry.
+The page requests an upload when sales storage is empty.
+
 Streamlit uses `http://127.0.0.1:8000` by default. Set `$env:API_BASE_URL` in the Streamlit terminal before starting it if FastAPI is listening at a different address.
 
 ## CSV upload API
@@ -86,6 +90,14 @@ that already exists keeps its original record. Reports describe the current CSV 
 | `415` | Unsupported file type. |
 | `422` | Required columns or the upload field are missing. |
 | `503` | Application key configuration or PostgreSQL storage is unavailable. |
+
+## Saved sales analytics API
+
+`GET /sales/analytics` uses the same server-side `X-App-Key` as uploads. It
+returns the existing analytics fields for all persisted orders using a
+read-only PostgreSQL snapshot. An empty dataset returns HTTP `200` with JSON
+`null`. Storage unavailability returns `503`. No extra setup variables are
+required for saved analytics.
 
 ## AI Data Analyst
 
@@ -252,7 +264,8 @@ the actual service URLs once the services are created.
    records. Use synthetic data for the public demo.
 4. After deployment, verify `/health` at a URL such as
    `https://insighthub-api-example.onrender.com/health`. This checks API
-   availability. To verify PostgreSQL and Gemini together, ask a supported
+   availability. To verify PostgreSQL access, open **Sales Analytics** in a
+   fresh Streamlit session after saving demo data. To verify PostgreSQL and Gemini together, ask a supported
    question about saved demo data. AI queries are parameterized and run in a
    read-only PostgreSQL transaction with a five-second statement timeout.
 

@@ -14,6 +14,7 @@ LANGUAGE_OPTIONS: dict[Language, str] = {"en": "English (EN)", "tr": "Türkçe (
 
 # English text is also the lookup key for existing API error details.
 _TURKISH = {
+    "Try again": "Tekrar dene",
     **{measure.english: measure.turkish for measure in MEASURES.values()},
     "Which matching name did you mean?": "Bu adlardan hangisini kastettiniz?",
     "Which total should the percentage use?": "Yüzdeyi hangi toplam üzerinden hesaplayayım?",

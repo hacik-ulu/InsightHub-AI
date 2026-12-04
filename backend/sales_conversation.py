@@ -174,7 +174,7 @@ def _mentioned_measures(words: list[str]) -> set[MeasureName]:
         ((tuple(_words(term)), name) for name in MEASURES for term in measure_terms(name)),
         key=lambda item: len(item[0]), reverse=True,
     )
-    remaining = [_stems(word) for word in words]
+    remaining = [_stems(word) | {word.removesuffix(suffix) for suffix in ("su", "sı", "si", "sü")} for word in words]
     result = set()
     for term, name in terms:
         for index in range(len(words) - len(term) + 1):
@@ -199,6 +199,8 @@ class ExplicitScope:
     has_exclusion: bool
     is_share: bool
     same_period: bool
+    all_groups: set[str]
+    comparison_targets: tuple[LabelDimension, list[str]] | None
     parts: tuple["ExplicitScope", ...] = ()
 
     def matches_measures(self, step: CanonicalStep) -> bool:
@@ -256,12 +258,36 @@ def explicit_scope(question: str, state: SalesState, *, split_parts: bool = True
         )
     }
     parts = tuple(part.strip() for part in question.translate(str.maketrans(",;?\n", "||||")).split("|") if part.strip())
+    group_terms = {
+        "region": {"region", "regions", "bölge", "bölgeler"},
+        "category": {"category", "categories", "kategori", "kategoriler"},
+        "product": {"product", "products", "ürün", "ürünler"},
+    }
+    all_groups = {
+        dimension for dimension, names in group_terms.items()
+        if any(first in {"all", "each", "every", "her", "tüm", "bütün"} and names.intersection(second)
+               for first, second in zip(words, stems[1:]))
+    }
+    if any(word in {"top", "bottom", "ilk", "son", "best", "worst", "highest", "lowest"}
+           or (word.isdecimal() and len(word) < 3) for word in words):
+        all_groups.clear()
+    targets = [
+        (dimension, [choices[0] for choices in mentions])
+        for dimension, mentions in labels.items() if len(mentions) == 2 and all(len(choices) == 1 for choices in mentions)
+    ]
+    vocabulary = set(words)
+    comparative = bool(
+        vocabulary & {"compare", "versus", "karşılaştır", "kıyasla"} or
+        vocabulary & {"lower", "higher", "düşük", "yüksek"} and vocabulary & {"than", "dan", "den", "tan", "ten"}
+    )
     return ExplicitScope(
         labels, months, _mentioned_measures(words),
         bool({"except", "excluding", "not", "hariç", "dışında", "değil"}.intersection(words)),
         bool({"share", "shares", "pay", "payı", "payını", "payları"}.intersection(words)),
         any(pair in {("same", "month"), ("same", "period"), ("aynı", "ay"), ("aynı", "dönem")}
             for pair in zip(words, words[1:])),
+        all_groups,
+        targets[0] if len(targets) == 1 and comparative else None,
         tuple(explicit_scope(part, state, split_parts=False) for part in parts)
         if split_parts and 1 < len(parts) <= MAX_STEPS else (),
     )
@@ -273,6 +299,8 @@ def verify_scope(
     """Require analysis filters to agree with the explicitly named scope."""
     data = step.model_dump()
     filters = data["label_filters"]
+    if step.dimensions and set(step.dimensions) <= scope.all_groups and step.order_by and not step.reference:
+        data["limit"] = None
     for dimension, mentions in scope.labels.items():
         requested = {label for choices in mentions for label in choices}
         actual = {canonical_label(dimension, label) for label in step.label_filters.get(dimension, [])}
