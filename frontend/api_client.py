@@ -9,7 +9,9 @@ from urllib.parse import urlsplit
 import requests
 
 from conversation import SALES_READ_TIMEOUT_SECONDS, SalesConversation
-from localization import DEFAULT_LANGUAGE, Language, format_number, intent_message, localize_api_detail, translate
+from localization import (
+    DEFAULT_LANGUAGE, GEMINI_TEMPORARY_NOTICE, Language, format_number, intent_message, localize_api_detail, translate,
+)
 
 DEFAULT_API_BASE_URL = "http://127.0.0.1:8000"
 HEALTH_TIMEOUT_SECONDS = 2.0
@@ -20,6 +22,10 @@ CONTEXTUAL_KNOWLEDGE_TIMEOUT_SECONDS = (2.0, 40.0)
 SYSTEM_UNAVAILABLE = "The system is temporarily unavailable. Please try again later."
 RETRY_CONNECTION = "Could not reach the system. Check your connection and try again."
 GATEWAY_FAILURES = {502, 503, 504}
+GEMINI_TEMPORARY_CODES = {
+    "provider_quota", "provider_unavailable", "provider_timeout", "provider_upstream_timeout",
+    "provider_connect_timeout", "provider_connect_error", "provider_network_error",
+}
 
 
 Money = float | str
@@ -335,6 +341,12 @@ def ask_sales_question(
             raise AnalystRequestError(
                 translate("Too many AI requests. Try again shortly.", display_language), **diagnostics,
             )
+        if response.status_code in GATEWAY_FAILURES and diagnostics["code"] in GEMINI_TEMPORARY_CODES:
+            raise AnalystRequestError(
+                translate(GEMINI_TEMPORARY_NOTICE, display_language),
+                outcome=response.headers.get("X-Analysis-Outcome") or "temporary_service_error",
+                **diagnostics,
+            )
         detail = payload.get("detail") if isinstance(payload, dict) else None
         if response.status_code == 422 and isinstance(detail, list):
             raise AnalystRequestError(translate(
@@ -397,6 +409,15 @@ def ask_knowledge_question(
                 ))
             raise KnowledgeRequestError(translate("Too many AI requests. Try again shortly.", language))
         if response.status_code != 200:
+            if response.status_code == 504:
+                # The Knowledge API reserves this JSON error for its provider
+                # timeout. Its 502/503 responses have multiple possible causes.
+                try:
+                    error = response.json()
+                except requests.exceptions.JSONDecodeError:
+                    error = None
+                if isinstance(error, dict) and error.get("detail") == "The Knowledge Assistant is temporarily unavailable.":
+                    raise KnowledgeRequestError(translate(GEMINI_TEMPORARY_NOTICE, language))
             raise KnowledgeRequestError(_unavailable(response, language, unavailable))
         payload = response.json()
     except APIConfigurationError:

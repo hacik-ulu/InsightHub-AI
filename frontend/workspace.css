@@ -96,6 +96,46 @@
 .st-key-metric-quality-invalid { border-top-color: #E07783; background: #FFFBFB; }
 .st-key-metric-quality-score { border-top-color: #2457DC; }
 
+:is(.st-key-analyst-transcript, .st-key-knowledge-transcript) [data-testid="stChatMessage"] {
+    gap: .65rem;
+    align-items: flex-start;
+    padding: 0;
+    background: transparent;
+}
+
+:is(.st-key-analyst-transcript, .st-key-knowledge-transcript)
+    [data-testid="stChatMessage"]:has(> [data-testid="stChatMessageAvatarAssistant"]) {
+    flex-direction: row-reverse;
+}
+
+:is(.st-key-analyst-transcript, .st-key-knowledge-transcript) [data-testid="stChatMessageContent"] {
+    min-width: 0;
+    padding: .7rem .85rem;
+    border: 1px solid color-mix(in srgb, currentColor 15%, transparent);
+    border-radius: .25rem 1rem 1rem 1rem;
+    background: color-mix(in srgb, #6194f2 15%, transparent);
+}
+
+:is(.st-key-analyst-transcript, .st-key-knowledge-transcript)
+    [data-testid="stChatMessageAvatarUser"] + [data-testid="stChatMessageContent"] {
+    width: fit-content;
+    flex: 0 1 auto;
+    max-width: min(42rem, calc(100% - 3rem));
+}
+
+:is(.st-key-analyst-transcript, .st-key-knowledge-transcript)
+    [data-testid="stChatMessageAvatarAssistant"] + [data-testid="stChatMessageContent"] {
+    flex: 1 1 0;
+    border-radius: 1rem .25rem 1rem 1rem;
+    background: color-mix(in srgb, currentColor 5%, transparent);
+}
+
+:is(.st-key-analyst-transcript, .st-key-knowledge-transcript)
+    [data-testid="stChatMessageContent"] :is([data-testid="stText"], [data-testid="stText"] > *, pre) {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
 @media (max-width: 640px) {
     [data-testid="stMainBlockContainer"] { padding-top: 3rem; }
     :is(.st-key-heading-sales, .st-key-heading-quality, .st-key-heading-analyst,
@@ -104,4 +144,8 @@
     }
     [class*="st-key-metric-"] { min-height: 0; }
     [class*="st-key-metric-"] [data-testid="stMetricValue"] { font-size: 1.5rem; }
+    :is(.st-key-analyst-transcript, .st-key-knowledge-transcript) [data-testid="stChatMessage"] { gap: .4rem; }
+    :is(.st-key-analyst-transcript, .st-key-knowledge-transcript) [data-testid="stChatMessageContent"] {
+        padding: .5rem .6rem;
+    }
 }

@@ -88,7 +88,7 @@ def render_chat[Reply](
                     on_click=st.session_state.__setitem__, args=(input_key, label),
                 )
 
-    transcript = st.container()
+    transcript = st.container(key=f"{page}-transcript")
     question = st.chat_input(translate(placeholder, language), key=input_key, max_chars=MAX_QUESTION_LENGTH)
     question = (question or "").strip()
     with transcript:

@@ -11,9 +11,18 @@ Language = Literal["en", "tr"]
 Number = int | float | str | Decimal
 DEFAULT_LANGUAGE: Language = "en"
 LANGUAGE_OPTIONS: dict[Language, str] = {"en": "English (EN)", "tr": "Türkçe (TR)"}
+GEMINI_TEMPORARY_NOTICE = (
+    "This demo uses the free tier of the Google Gemini API. Your request could not be completed "
+    "due to usage limits or temporary service disruptions. Please try again shortly."
+)
 
 # English text is also the lookup key for existing API error details.
 _TURKISH = {
+    GEMINI_TEMPORARY_NOTICE: (
+        "Bu demo, Google Gemini API'nin ücretsiz kullanım katmanını kullanmaktadır. "
+        "Kullanım sınırları veya sağlayıcı kaynaklı geçici hizmet sorunları nedeniyle "
+        "isteğiniz tamamlanamadı. Lütfen biraz sonra tekrar deneyin."
+    ),
     "Try again": "Tekrar dene",
     **{measure.english: measure.turkish for measure in MEASURES.values()},
     "Which matching name did you mean?": "Bu adlardan hangisini kastettiniz?",
