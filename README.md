@@ -59,6 +59,9 @@ Start Streamlit in a second terminal from the same project root:
 Open [the Streamlit workspace](http://localhost:8501). In **Data Quality**, choose `sample_data/retail_sales_invalid.csv` and click **Analyze Data**. The example contains 27 total, 5 valid, and 22 invalid records. Open **Sales Analytics** to explore the valid sales from the same upload. The clean example, `sample_data/retail_sales.csv`, contains 500 valid records.
 
 Open **Sales Analytics** in a fresh Streamlit session to see the demo dataset.
+Use the upload controls on **Sales Analytics** or **Data Quality** to start a
+personal dataset. **Return to sample data** removes the current dataset and
+clears its sales report and analyst conversation.
 If the backend is starting or unavailable, wait briefly and retry.
 
 Streamlit uses `http://127.0.0.1:8000` by default. Set `$env:API_BASE_URL` in the Streamlit terminal before starting it if FastAPI is listening at a different address.
@@ -75,6 +78,9 @@ process environment, including in local development.
 The endpoint accepts a UTF-8, comma-separated CSV of up to 5 MiB in the
 `multipart/form-data` field `file`. Required columns are `order_id`,
 `order_date`, `product_name`, `category`, `quantity`, `unit_price`, and `region`.
+All required values must be present. Use unique order IDs, dates in
+`YYYY-MM-DD` format, positive whole quantities, and positive finite unit
+prices. Sales Analytics uses this fixed sales schema.
 The JSON response includes `total_records`, `valid_records`, `invalid_records`,
 `errors` with CSV row numbers, `preview` with up to five cleaned records, and
 `analytics` with TRY totals and revenue breakdowns for the full cleaned dataset.
@@ -101,6 +107,8 @@ replacement upload, send the current token as `X-Sales-Dataset`.
 dataset. Without it they read only the sample dataset. Invalid, replaced, and
 expired dataset credentials return `410`. The API stores a hash of each
 credential and binds signed sales conversation context to its dataset.
+`DELETE /sales/dataset` requires both headers and deletes the dataset authorized
+by that credential. It returns `204` after deletion.
 Sales queries use read-only PostgreSQL snapshots. No new environment variables
 are required.
 
@@ -273,10 +281,11 @@ the actual service URLs once the services are created.
    and uploads. Restrict legacy table access and decide its retention
    separately. Keep the old public backend inaccessible during cutover and
    avoid rolling back public traffic to the shared-table version.
-4. Private datasets expire after 30 minutes. The backend purges expired
-   datasets every minute while running. If the service sleeps, use a trusted
-   scheduled `python -m backend.sales_storage --cleanup` job if deletion
-   must continue during idle periods. Expired credentials cannot read data.
+4. Private datasets expire after 30 minutes and expired credentials cannot
+   read data. The running backend purges expired datasets in bounded batches
+   every minute. Row deletion can be delayed while the service sleeps and
+   resumes after the service wakes. Streamlit drops expired session state on
+   the next interaction.
 5. After deployment, verify `/health` at a URL such as
    `https://insighthub-api-example.onrender.com/health`. This checks API
    availability. To verify PostgreSQL access, open **Sales Analytics** in a

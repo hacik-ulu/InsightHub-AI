@@ -13,7 +13,7 @@ from .data_cleaning import MissingColumnsError, clean_sales
 from .data_validation import read_sales_csv
 from .database import DatabaseConfigurationError
 from .sales_analytics import SalesAnalytics, calculate_sales_analytics, read_sales_analytics
-from .sales_storage import DatasetUnavailable, replace_dataset, sales_source
+from .sales_storage import DatasetUnavailable, discard_dataset, replace_dataset, sales_source
 
 MAX_FILE_SIZE = 5 * 1024 * 1024
 CSV_CONTENT_TYPES = {
@@ -25,6 +25,19 @@ CSV_CONTENT_TYPES = {
 }
 
 router = APIRouter()
+
+
+@router.delete("/sales/dataset", status_code=204, dependencies=[Depends(require_app_access)])
+def delete_personal_dataset(dataset: str | None = Depends(require_sales_dataset)) -> None:
+    """Remove only the active personal dataset authenticated by the request."""
+    try:
+        if dataset is None:
+            raise DatasetUnavailable
+        discard_dataset(dataset)
+    except DatasetUnavailable:
+        raise HTTPException(410, "The personal dataset has expired or is unavailable.") from None
+    except (DatabaseConfigurationError, SQLAlchemyError):
+        raise HTTPException(503, "Sales data is temporarily unavailable.") from None
 
 
 @router.get("/sales/analytics", dependencies=[Depends(require_app_access)])

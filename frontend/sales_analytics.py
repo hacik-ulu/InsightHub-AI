@@ -7,7 +7,8 @@ import plotly.graph_objects as go
 import streamlit as st
 from streamlit.navigation.page import StreamlitPage
 
-from frontend.api_client import DatasetExpired, RevenueRow, SalesAnalytics, UploadError, fetch_sales_analytics
+from frontend.api_client import DatasetExpired, RevenueRow, SalesAnalytics, UploadError, delete_sales_dataset, fetch_sales_analytics
+from frontend.data_quality import render_sales_upload
 from frontend.sales_session import active_dataset, reset_sales_dataset
 from frontend.ui import (
     BLUE,
@@ -20,7 +21,7 @@ from frontend.ui import (
     page_heading,
 )
 from localization import (
-    DATASET_NOTICE, DEFAULT_LANGUAGE, PLOTLY_TURKISH, Language, currency_affixes, distinct_labels,
+    DEFAULT_LANGUAGE, PLOTLY_TURKISH, Language, currency_affixes, distinct_labels,
     format_currency, format_month, format_number, format_percent, translate,
 )
 
@@ -174,9 +175,17 @@ def render_sales_analytics(data_quality_page: StreamlitPage) -> None:
         "sales", translate("Sales Analytics", language),
         translate("Revenue and order performance across your analyzed sales.", language),
     )
-    st.info(translate(DATASET_NOTICE, language))
-    st.page_link(data_quality_page, label=translate("Upload sales data", language))
+    render_sales_upload(language, show_format=True)
+    st.page_link(data_quality_page, label=translate("Go to Data Quality", language))
     dataset = active_dataset()
+    if dataset and st.button(translate("Return to sample data", language), key="sales-return-to-sample"):
+        try:
+            delete_sales_dataset(dataset, language)
+        except UploadError as error:
+            st.error(str(error))
+        else:
+            reset_sales_dataset()
+            st.rerun()
     try:
         analytics = fetch_sales_analytics(language, dataset_token=dataset)
     except DatasetExpired:

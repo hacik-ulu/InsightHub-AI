@@ -215,6 +215,23 @@ def _sales_headers(dataset_token: str | None) -> dict[str, str]:
     return headers
 
 
+def delete_sales_dataset(dataset_token: str, language: Language) -> None:
+    """Return to demo data only after the backend confirms the dataset is gone."""
+    try:
+        response = requests.delete(
+            f"{_api_base_url()}/sales/dataset", headers=_sales_headers(dataset_token),
+            timeout=SALES_TIMEOUT_SECONDS, allow_redirects=False,
+        )
+    except APIConfigurationError:
+        raise UploadError(translate(SYSTEM_UNAVAILABLE, language)) from None
+    except requests.Timeout:
+        raise UploadError(_with_cold_start_hint(translate(RETRY_CONNECTION, language), language)) from None
+    except requests.RequestException:
+        raise UploadError(translate(RETRY_CONNECTION, language)) from None
+    if response.status_code not in {204, 410}:
+        raise UploadError(_unavailable(response, language))
+
+
 def fetch_sales_analytics(language: Language, *, dataset_token: str | None = None) -> SalesAnalytics | None:
     """Load only persisted aggregates through the protected backend."""
     try:

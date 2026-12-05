@@ -44,7 +44,7 @@ configure_cors(app)
 @app.middleware("http")
 async def prevent_sales_caching(request: Request, call_next):
     response = await call_next(request)
-    if request.url.path.rstrip("/") in {"/upload", "/sales/analytics", "/ai/ask"}:
+    if request.url.path.rstrip("/") in {"/upload", "/sales/analytics", "/sales/dataset", "/ai/ask"}:
         response.headers["Cache-Control"] = "no-store"
     return response
 

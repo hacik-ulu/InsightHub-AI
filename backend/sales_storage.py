@@ -102,15 +102,26 @@ def purge_expired_datasets() -> None:
         _delete_datasets(connection, list(connection.execute(expired).scalars()))
 
 
+def _lock_active_dataset(connection: Connection, key: str) -> None:
+    active = select(DATASETS.c.id).where(DATASETS.c.id == key, DATASETS.c.expires_at > int(time()))
+    if connection.execute(active.with_for_update()).scalar_one_or_none() is None:
+        raise DatasetUnavailable
+
+
+def discard_dataset(key: str) -> None:
+    """Delete the authorized personal dataset and its rows in one transaction."""
+    with database.get_engine().begin() as connection:
+        _lock_active_dataset(connection, key)
+        _delete_datasets(connection, [key])
+
+
 def replace_dataset(cleaned: pd.DataFrame, previous: str | None) -> tuple[str, int]:
     """Replace only the authenticated dataset, atomically, after CSV validation."""
     token = token_urlsafe(32)
     key = dataset_key(token)
     with database.get_engine().begin() as connection:
         if previous is not None:
-            current = select(DATASETS.c.id).where(DATASETS.c.id == previous, DATASETS.c.expires_at > int(time()))
-            if connection.execute(current.with_for_update()).scalar_one_or_none() is None:
-                raise DatasetUnavailable
+            _lock_active_dataset(connection, previous)
             _delete_datasets(connection, [previous])
         expires = int(time()) + DATASET_SECONDS
         connection.execute(DATASETS.insert().values(id=key, expires_at=expires))

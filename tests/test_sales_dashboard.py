@@ -31,6 +31,9 @@ def dashboard(monkeypatch: pytest.MonkeyPatch) -> Iterator[tuple[AppTest, Mock]]
             )
         )
         monkeypatch.setattr("requests.post", post)
+        monkeypatch.setattr("requests.delete", lambda url, **kwargs: backend.delete(
+            urlsplit(url).path, headers=kwargs.get("headers"),
+        ))
         ui = AppTest.from_file(str(ROOT / "frontend" / "app.py")).run()
         assert not ui.exception
         yield ui, post
@@ -56,10 +59,34 @@ def test_shows_read_only_demo_without_an_upload(
     open_page(ui, "Sales Analytics")
 
     assert "preloaded with sample sales data" in ui.info[0].value
-    assert any(link.value == "Upload sales data" for link in ui.main.page_link)
+    assert ui.file_uploader
+    assert ui.expander[0].label == "Supported CSV format"
     assert any(item.value == "Default Sample Dataset" for item in ui.caption)
     assert len(ui.get("plotly_chart")) == 4
     post.assert_not_called()
+
+
+def test_return_to_sample_clears_the_dashboard_session(dashboard):
+    ui, post = dashboard
+    open_page(ui, "Sales Analytics")
+    csv = (
+        b"order_id,order_date,product_name,category,quantity,unit_price,region\n"
+        b"one,2025-01-01,Mouse,Electronics,2,13,Marmara\n"
+    )
+    ui.file_uploader[0].set_value(("personal.csv", csv, "text/csv")).run()
+    next(button for button in ui.button if button.label == "Analyze Data").click().run()
+    assert not ui.exception
+    assert any(item.value == "Personal Dataset" for item in ui.caption)
+    assert {item.label: item.value for item in ui.metric}["Total Revenue"] == "₺26.00"
+    ui.session_state["analyst_chat_history"] = ["cached personal result"]
+    ui.session_state["analyst_sales_session"] = "previous context"
+    next(button for button in ui.button if button.label == "Return to sample data").click().run()
+    assert not ui.exception
+    assert any(item.value == "Default Sample Dataset" for item in ui.caption)
+    assert {item.label: item.value for item in ui.metric}["Total Revenue"] == "₺1,478,763.10"
+    for key in ("sales_dataset", "data_quality_report", "analyst_chat_history", "analyst_sales_session"):
+        assert key not in ui.session_state
+    post.assert_called_once()
 
 
 def test_new_session_uses_persisted_sales_without_upload(authenticated_client, dashboard):
@@ -99,7 +126,7 @@ def test_reuses_full_backend_analytics_and_renders_four_charts(
 
     open_page(ui, "Sales Analytics")
 
-    assert not ui.file_uploader
+    assert ui.file_uploader
     assert {metric.label: metric.value for metric in ui.metric} == {
         "Total Revenue": "₺1,478,763.10",
         "Total Orders": "500",

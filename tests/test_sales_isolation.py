@@ -31,6 +31,8 @@ def _upload(client: TestClient, price: int, token: str | None = None):
 
 def test_sales_visitors_are_isolated_and_expired_datasets_are_purged(app_access_key, test_database, monkeypatch):
     clock = [0.0]
+    wall = [int(time())]
+    monkeypatch.setitem(vars(sales_storage), "time", lambda: wall[0])
     monkeypatch.setattr(ai_rate_limit, "limiter", ai_rate_limit.AIRateLimiter(clock=lambda: clock[0]))
     monkeypatch.setattr(
         ai_analyst, "classify_question", lambda *args, **kwargs: AnalysisPlan(operation="total_revenue", language="en"),
@@ -88,12 +90,25 @@ def test_sales_visitors_are_isolated_and_expired_datasets_are_purged(app_access_
             stored_keys = set(connection.execute(select(sales_storage.DATASETS.c.id)).scalars())
         assert stored_keys == {sales_storage.dataset_key(replacement), sales_storage.dataset_key(personal_b)}
 
-        deadline = time() + sales_storage.DATASET_SECONDS + 1
-        monkeypatch.setitem(vars(sales_storage), "time", lambda: deadline)
+        assert TestClient(app).delete("/sales/dataset", headers={DATASET_HEADER: replacement}).status_code == 401
+        assert b.delete("/sales/dataset", headers={DATASET_HEADER: sales_storage.dataset_key(replacement)}).status_code == 410
+        removed = a.delete(
+            "/sales/dataset", headers={DATASET_HEADER: replacement},
+            params={"dataset_id": sales_storage.dataset_key(personal_b)},
+        )
+        assert removed.status_code == 204
+        assert removed.headers["Cache-Control"] == "no-store"
         assert dashboard(a, replacement).status_code == 410
+        assert dashboard(a).json() == baseline
+        assert dashboard(b, personal_b).json()["total_revenue"] == 58
+
+        wall[0] += 60
+        newer = _upload(a, 50).json()["dataset_token"]
+        wall[0] += sales_storage.DATASET_SECONDS - 59
         assert ask(b, personal_b).status_code == 410
         sales_storage.purge_expired_datasets()
         with test_database.connect() as connection:
-            assert connection.execute(select(sales_storage.DATASETS)).all() == []
-            assert connection.execute(select(sales_storage.PRIVATE_SALES)).all() == []
+            assert connection.execute(select(sales_storage.DATASETS.c.id)).scalar_one() == sales_storage.dataset_key(newer)
+            assert connection.execute(select(sales_storage.PRIVATE_SALES.c.dataset_id)).scalar_one() == sales_storage.dataset_key(newer)
+        assert dashboard(a, newer).json()["total_revenue"] == 100
         assert dashboard(a).json() == baseline

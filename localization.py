@@ -28,6 +28,21 @@ _TURKISH = {
     ),
     "Default Sample Dataset": "Varsayılan örnek veri seti",
     "Personal Dataset": "Kişisel veri seti",
+    "Return to sample data": "Örnek veriye dön",
+    "InsightHub AI is an AI-powered sales analytics demo. It supports sales CSVs in the format below.":
+        "InsightHub AI, yapay zekâ destekli bir satış analizi demosudur. Aşağıdaki formata uygun satış CSV dosyalarını destekler.",
+    "Supported CSV format": "Desteklenen CSV formatı",
+    "Use a UTF-8, comma-separated CSV up to 5 MiB. Include all seven columns and fill every required field. "
+    "The demo does not analyze arbitrary CSV columns.":
+        "En fazla 5 MiB boyutunda, UTF-8 kodlu ve virgülle ayrılmış bir CSV kullanın. Yedi kolonun tamamını ekleyin "
+        "ve zorunlu alanları doldurun. Demo, rastgele kolonlara sahip CSV dosyalarını analiz etmez.",
+    "Unique order ID (text).": "Benzersiz sipariş kimliği (metin).",
+    "Order date in YYYY-MM-DD format.": "YYYY-MM-DD biçiminde sipariş tarihi.",
+    "Product name (text).": "Ürün adı (metin).",
+    "Product category (text).": "Ürün kategorisi (metin).",
+    "Units sold (positive whole number).": "Satış adedi (pozitif tam sayı).",
+    "Unit price (positive finite number, e.g. 12.50).": "Birim fiyat (pozitif ve sonlu sayı, ör. 12.50).",
+    "Sales region (text).": "Satış bölgesi (metin).",
     "The personal dataset has expired or is unavailable.": "Kişisel veri setinin süresi doldu veya veri setine erişilemiyor.",
     GEMINI_TEMPORARY_NOTICE: (
         "Bu demo, Google Gemini API'nin ücretsiz kullanım katmanını kullanmaktadır. "

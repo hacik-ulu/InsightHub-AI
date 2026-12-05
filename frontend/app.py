@@ -8,6 +8,7 @@ from frontend.ai_analyst import render_ai_analyst
 from frontend.data_quality import render_data_quality
 from frontend.knowledge import render_knowledge
 from frontend.sales_analytics import render_sales_analytics
+from frontend.sales_session import active_dataset
 from frontend.ui import LANGUAGE_KEY, current_language, load_workspace_styles, sidebar_brand
 from localization import LANGUAGE_OPTIONS, translate
 
@@ -21,6 +22,7 @@ def main() -> None:
         initial_sidebar_state="auto",
     )
     language = current_language()
+    active_dataset()
     data_quality = st.Page(
         render_data_quality,
         title=translate("Data Quality", language),
