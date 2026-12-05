@@ -45,6 +45,9 @@ def test_analyzes_csv_and_keeps_report_until_file_changes(
     data_quality_app: tuple[AppTest, Mock],
 ) -> None:
     ui, post = data_quality_app
+    assert "preloaded with sample sales data" in ui.info[0].value
+    assert ui.expander[0].label == "Supported CSV format"
+    assert "`order_date`" in ui.expander[0].markdown[0].value
     assert ui.button[0].label == "Analyze Data"
     assert ui.button[0].disabled
     sample = (ROOT / "sample_data" / UPLOAD_NAME).read_bytes()

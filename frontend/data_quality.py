@@ -2,7 +2,7 @@
 
 import streamlit as st
 
-from frontend.api_client import DatasetExpired, UploadError, UploadReport, upload_sales_csv
+from frontend.api_client import DatasetExpired, UploadError, UploadReport, delete_sales_dataset, upload_sales_csv
 from frontend.sales_session import DATASET_KEY, REPORT_KEY, active_dataset, reset_sales_dataset, sales_upload_key
 from frontend.ui import current_language, localized_table, metric_card, page_heading
 from localization import COLUMN_LABELS, DATASET_NOTICE, Language, format_number, format_percent, translate
@@ -91,25 +91,23 @@ CSV_FIELDS = {
 }
 
 
-def render_sales_upload(language: Language, *, show_format: bool = False) -> None:
-    """Share the dataset upload controls between both sales pages."""
-    with st.container(key="sales-upload" if show_format else "quality-upload", border=True):
+def _render_sales_upload(language: Language) -> None:
+    with st.container(key="quality-upload", border=True):
         st.markdown(f"#### {translate('Upload sales data', language)}")
         st.info(translate(DATASET_NOTICE, language))
-        if show_format:
+        st.caption(translate(
+            "InsightHub AI is an AI-powered sales analytics demo. It supports sales CSVs in the format below.",
+            language,
+        ))
+        with st.expander(translate("Supported CSV format", language)):
             st.caption(translate(
-                "InsightHub AI is an AI-powered sales analytics demo. It supports sales CSVs in the format below.",
+                "Use a UTF-8, comma-separated CSV up to 5 MiB. Include all seven columns and fill every required field. "
+                "The demo does not analyze arbitrary CSV columns.",
                 language,
             ))
-            with st.expander(translate("Supported CSV format", language)):
-                st.caption(translate(
-                    "Use a UTF-8, comma-separated CSV up to 5 MiB. Include all seven columns and fill every required field. "
-                    "The demo does not analyze arbitrary CSV columns.",
-                    language,
-                ))
-                st.markdown("\n".join(
-                    f"- `{name}` — {translate(description, language)}" for name, description in CSV_FIELDS.items()
-                ))
+            st.markdown("\n".join(
+                f"- `{name}` — {translate(description, language)}" for name, description in CSV_FIELDS.items()
+            ))
         dataset = active_dataset()
         file = st.file_uploader(
             translate("Sales CSV", language),
@@ -137,8 +135,6 @@ def render_sales_upload(language: Language, *, show_format: bool = False) -> Non
                     st.session_state[REPORT_KEY] = report
                     if token and type(expires) is int:
                         st.rerun()
-                    if report["valid_records"] == 0 and show_format:
-                        st.warning(translate("No valid sales records were found. Review the errors in Data Quality.", language))
                 except DatasetExpired as error:
                     reset_sales_dataset()
                     st.error(str(error))
@@ -153,8 +149,17 @@ def render_data_quality() -> None:
         "quality", translate("Data Quality", language),
         translate("Validate sales records before they enter your analytics.", language),
     )
-    render_sales_upload(language)
-    st.caption(translate("Personal Dataset" if active_dataset() else "Default Sample Dataset", language))
+    _render_sales_upload(language)
+    dataset = active_dataset()
+    st.caption(translate("Personal Dataset" if dataset else "Default Sample Dataset", language))
+    if dataset and st.button(translate("Return to sample data", language), key="sales-return-to-sample"):
+        try:
+            delete_sales_dataset(dataset, language)
+        except UploadError as error:
+            st.error(str(error))
+        else:
+            reset_sales_dataset()
+            st.rerun()
     report = st.session_state.get(REPORT_KEY)
     if report is not None:
         _render_report(report, language)

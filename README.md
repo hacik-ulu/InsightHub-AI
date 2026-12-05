@@ -59,8 +59,8 @@ Start Streamlit in a second terminal from the same project root:
 Open [the Streamlit workspace](http://localhost:8501). In **Data Quality**, choose `sample_data/retail_sales_invalid.csv` and click **Analyze Data**. The example contains 27 total, 5 valid, and 22 invalid records. Open **Sales Analytics** to explore the valid sales from the same upload. The clean example, `sample_data/retail_sales.csv`, contains 500 valid records.
 
 Open **Sales Analytics** in a fresh Streamlit session to see the demo dataset.
-Use the upload controls on **Sales Analytics** or **Data Quality** to start a
-personal dataset. **Return to sample data** removes the current dataset and
+Use the upload controls and CSV format guide on **Data Quality** to start a
+personal dataset. On the same page, **Return to sample data** removes the current dataset and
 clears its sales report and analyst conversation.
 If the backend is starting or unavailable, wait briefly and retry.
 
